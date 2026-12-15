@@ -40,6 +40,10 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 
+# Data analysis project (backup data + derived artifacts, never committed)
+analysis/data/
+analysis/.venv/
+
 # OBS scene collections (optional - can be gitignored if large)
 # obs-assets/
 
