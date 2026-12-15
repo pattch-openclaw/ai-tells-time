@@ -1,43 +1,29 @@
 # AI Tells Time - Status
 
-## Overview
+## Stream: permanently turned down
 
-Live stream where AI vision models tell time from analog clock images. Embrace hallucinations as a feature.
+The live stream ran from early August through late October 2026 and has been permanently
+turned down. Motivation: OpenAI no longer offers the vision model (`gpt-4o-mini`) the
+pipeline depended on. The runtime is preserved as-is for reference and reproduction; it
+is no longer deployed anywhere.
 
-## Current Status
+## Active phase: data analysis
 
-- **Clock Image Capture:** ✅ Implemented (OBS WebSocket integration)
-- **AI API Integration:** ✅ Implemented (Gemini, OpenAI, Claude, Local)
-- **Structured Output Parsing:** ✅ Implemented (JSON schema enforcement)
-- **Broadcasting:** ✅ Implemented (OBS multistream to Twitch + YouTube)
-- **Database Integration:** ✅ Implemented (SQLite, manual recording helper script ready)
-- **Main Loop Integration:** ⏳ In progress - saving inference results to DB during broadcast loop
-- **On-stream Accuracy Metrics:** ⏳ Database ready, UI display pending (requires main loop integration)
+The project now centers on the collected dataset (~110k clock frames, 53,366 scored
+inferences across four vision models). Goals:
 
-## What's Next
+1. Thorough model comparison — standard ML accuracy measures, plus a per-model and
+   overall clock-face accuracy heatmap (per-minute bins, smoothed)
+2. Training task-specific models (classical CV, small CNN, ViT, fine-tuned open-weight
+   VLM) to demonstrate that low-value off-the-shelf models can be beaten easily
+3. Compute cycles / power draw comparison after the training work
 
-### Priority 1: Main Loop Integration (Highest Priority)
-1. Connect inference results to the SQLite database during the broadcast loop
-2. Calculate and store accuracy for each model's guess (+/- 5 minutes threshold)
-3. Once data is flowing, build on-screen display for:
-   - Recent accuracy (last hour)
-   - Overall accuracy per model
-   - Average time offset
+Plan of record: `analysis/PLAN.md`. Data: `prod_inference.db` (analysis target) +
+image archive, staged under `analysis/data/`.
 
-### Future (Lower Priority)
-- **TTS Integration:** Audio responses for guesses. Not essential to core experience, can be added later if desired.
+## Retired
 
-## Recent Updates
-
-- **record_inference.py:** New helper script to manually record inference results
-- **Database Tests:** Added test coverage for database and script helper
-- **README Updates:** Documented database schema, metrics queries, and scripts
-
-### Previous Updates
-
-- **obsws-python:** Changed to `>=1.8.0` (available version is `<=1.8.0`)
-- **src/capture.py:** Recreated actual Python code (was missing from earlier commits)
-- **CI/CD:** Updated workflow to do clean sync (`rm -rf .venv uv.lock`) before `uv sync`
-- **Python version:** Pinned to 3.12 via `.python-version`
-- **UV cache:** Added `uv cache clean` step to clear stale metadata
-- **DEPLOY-MAINTENANCE.md:** Added maintenance notes for future deployment troubleshooting
+- Two-tier `dev` → `main` workflow (the sandbox existed to protect the livestream).
+  Work now branches from `main` and PRs directly to `main`.
+- Mac Mini deployment (the self-hosted runner no longer streams; the deploy workflow
+  is vestigial and can be disabled).
