@@ -1,35 +1,58 @@
-# Local development for ai-tells-time
+# Contributing to ai-tells-time
 
-## Directory Structure
+## Where development happens
+
+The stream has been permanently turned down, so the active development area is the data
+analysis project under `analysis/` (plan: `analysis/PLAN.md`, data-store rules:
+`analysis/README.md`).
+
+The stream runtime (`main.py`, `src/`, `scripts/`) is preserved for reference and
+reproduction. It is not actively developed; if you change it, don't break
+reproducibility — but there is no longer a live broadcast to protect, so changes need
+no stream-impact caveats.
+
+## Workflow
+
+1. Branch from `main`:
+   ```bash
+   git checkout -b feature/your-thing origin/main
+   ```
+2. Sync dependencies and run tests:
+   ```bash
+   uv sync
+   uv run pytest
+   ```
+3. Push and open a PR against `main`; merge after review.
+
+The old `dev` branch sandbox is retired — do not branch from or merge into `dev`.
+
+Optional git hooks (enforce lockfile freshness and tests before push):
+
+```bash
+cp hooks/pre-commit .git/hooks/pre-commit
+cp hooks/pre-push .git/hooks/pre-push
+chmod +x .git/hooks/pre-commit .git/hooks/pre-push
+```
+
+## Directory structure
 
 ```
 ai-tells-time/
-├── src/
-│   ├── capture.py          # Image capture from OBS
-│   ├── ai/                 # AI API integration (to be implemented)
-│   └── main.py             # Main orchestration loop
-├── obs-assets/             # OBS scene collections and overlays
-├── pyproject.toml          # Project dependencies
-├── .env.example            # Example environment config
-├── SETUP.md                # Setup instructions
-├── ENVIRONMENT.md          # Environment variables reference
-├── README.md               # Project overview
-└── .gitignore
+├── main.py                  # stream orchestration loop (historical runtime)
+├── src/                     # capture, inference providers, database, stats export
+├── scripts/                 # utility scripts (record/view/clear results)
+├── obs-assets/              # OBS overlays + browser-source charts (historical)
+├── analysis/                # ACTIVE: data analysis plan + ingest tooling
+├── tests/                   # pytest suite for the runtime
+├── hooks/                   # optional git hooks
+├── pyproject.toml           # project dependencies (uv)
+├── SETUP.md                 # environment setup
+├── ENVIRONMENT.md           # environment variables reference
+└── README.md                # project overview and goals
 ```
 
-## Development
+## Testing without OBS
 
-```bash
-# Sync dependencies
-uv sync
-
-# Run tests (when implemented)
-uv run pytest
-
-# Run the capture test
-uv run ai-tells-time-capture
-```
-
-## Testing Without OBS
-
-For now, you can test the capture workflow logic by manually placing a test PNG in `~/Pictures/OBS/` and running the script - it will find and process that file.
+The runtime's capture path requires OBS, but the analysis work does not. For runtime
+testing, `uv run pytest` covers the database, inference parsing, capture, and script
+helpers without a live OBS connection.

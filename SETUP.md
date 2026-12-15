@@ -1,5 +1,9 @@
 # AI Tells Time - Project Setup
 
+**Note:** the stream has been permanently turned down. These instructions are kept for
+reproducing the historical pipeline; active development is the data analysis project
+under `analysis/`.
+
 ## Prerequisites
 
 - Python 3.12+ (project pins to 3.12 via `.python-version`)
@@ -49,14 +53,17 @@ OBS_WEBSOCKET_PASSWORD=***
 ### Capture a single clock image
 
 ```bash
-uv run ai-tells-time-capture
+uv run capture --resolution 640x360
 ```
 
 This will:
 1. Trigger screenshot from `Clock_Camera`
-2. Save to temp directory with timestamp
+2. Save to the output directory with a timestamp
 3. Return the path to the captured image
 
-## Deployment
+## Deployment (retired)
 
-The project is automatically deployed to the Mac Mini via GitHub Actions when pushing to `main`. The workflow ensures Python 3.12 is used via `uv python pin 3.12`.
+The project used to be deployed to a Mac Mini via GitHub Actions on pushes to `main`.
+That setup is retired — the stream is off and there is nothing left to deploy. The
+workflow file remains in the repo but is vestigial; treat its failures as noise.
+For the current workflow (branch from `main`, PR to `main`), see CONTRIBUTING.md.
