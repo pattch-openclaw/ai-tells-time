@@ -31,6 +31,9 @@ broadcast.
   analog clock (Aug 4 – Oct 26, 2026)
 - **53,366 scored inferences** in the production database (Aug 7 – Aug 30, 2026), each
   with embedded ground truth (`reference_system_time`) and a ±5-minute accuracy flag
+- After the Aug 30 outage the pipeline was restarted **writing to the dev database in
+  error**; it holds the Sep 5 – Oct 26 results (~117k rows). The analysis re-integrates
+  both databases into a single timeline (see `analysis/PLAN.md`, WS0)
 - **Four models**, tracked separately:
 
 | Model | Provider | Cadence | Rows | Preliminary accuracy (±5 min) |
@@ -40,8 +43,10 @@ broadcast.
 | claude-3-5-haiku | Anthropic | every 5 min | 6,672 | ~10% |
 | gpt-4o-mini | OpenAI | every 5 min | 6,672 | ~5% |
 
-Preliminary numbers from informal queries — the formal analysis (confidence intervals,
-error distributions, failure taxonomy) lives in `analysis/` (plan: `analysis/PLAN.md`).
+Preliminary numbers from informal queries — row counts and accuracies above cover the
+prod window only; the re-integrated dataset (WS0) will supersede them. The formal
+analysis (confidence intervals, error distributions, failure taxonomy) lives in
+`analysis/` (plan: `analysis/PLAN.md`).
 
 Known data gaps are real, not backup omissions: a ~35-hour recording failure (Aug 6–7,
 images exist but results were never written) and a full stream outage (Aug 30 – Sep 5).

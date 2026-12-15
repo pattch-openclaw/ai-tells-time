@@ -18,8 +18,9 @@ inferences across four vision models). Goals:
    VLM) to demonstrate that low-value off-the-shelf models can be beaten easily
 3. Compute cycles / power draw comparison after the training work
 
-Plan of record: `analysis/PLAN.md`. Data: `prod_inference.db` (analysis target) +
-image archive, staged under `analysis/data/`.
+Plan of record: `analysis/PLAN.md`. Data: `prod_inference.db` + `dev_inference.db`
+re-integrated via WS0 — after the Aug 30 outage the script accidentally recorded
+Sep 5 → Oct 26 to the dev DB — plus the image archive, staged under `analysis/data/`.
 
 ## Retired
 
