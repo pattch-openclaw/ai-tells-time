@@ -26,16 +26,20 @@ BACKUP_DIR = ANALYSIS_DIR / "data" / "backup"
 INGEST_DIR = ANALYSIS_DIR / "data" / "ingest"
 IMAGES_DIR = ANALYSIS_DIR / "data" / "images"
 
-# Analysis scope decision (2026-12-15): only prod_inference.db is analyzed.
-# dev_inference.db is retained for historical purposes only and is EXCLUDED
-# from analysis. Known data gaps are real: the inference script crashed at
-# points (e.g. ~35 h recording outage Aug 6-7, full outage Aug 30 - Sep 5);
-# images may exist for those periods but no inference results were recorded.
+# Analysis scope (revised 2026-12-15): prod_inference.db AND dev_inference.db,
+# re-integrated via WS0 (see PLAN.md). After the Aug 30 outage the script was
+# restarted writing to the dev DB in error, so dev holds Sep 5 - Oct 26 real
+# stream data (~117k rows) plus one stray test row. Only the four main providers
+# (local/gemini/openai/claude) are integrated; test providers are excluded.
+# Known gaps are real (script crashes, not missing backup data): ~35 h recording
+# outage Aug 6-7 2026 and full stream outage Aug 30 - Sep 5 2026.
 SCOPE_NOTE = (
-    "Analysis scope: prod_inference.db ONLY. dev_inference.db is kept for "
-    "historical purposes and must not be analyzed. Known gaps are real "
-    "(script crashes, not missing backup data): ~35 h recording outage "
-    "Aug 6-7 2026 and full stream outage Aug 30 - Sep 5 2026."
+    "Analysis scope (revised 2026-12-15): prod_inference.db + dev_inference.db, "
+    "re-integrated via WS0 into one dataset restricted to the four main providers "
+    "(local/gemini/openai/claude); no test providers. After the Aug 30 outage the "
+    "script was restarted writing to the dev DB in error, so dev holds Sep 5 - "
+    "Oct 26 real stream data. Known gaps are real: ~35 h recording outage Aug 6-7 "
+    "2026 and full stream outage Aug 30 - Sep 5 2026."
 )
 
 EXPECTED_TABLE = "inference_results"
@@ -123,7 +127,7 @@ def main() -> int:
 
     manifest = {"ingested_at": datetime.now(timezone.utc).isoformat(),
                 "scope_note": SCOPE_NOTE,
-                "analysis_targets": ["prod_inference.db"],
+                "analysis_targets": ["prod_inference.db", "dev_inference.db"],
                 "databases": [], "images": None}
 
     for db_path in dbs:

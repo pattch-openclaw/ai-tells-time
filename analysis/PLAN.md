@@ -1,14 +1,21 @@
 # AI Tells Time — Data Analysis Plan
 
-**Status:** Plan of record (2026-12-15). Stream complete; this effort analyzes the
-collected inference data retrospectively.
+**Status:** Plan of record (2026-12-15; revised same day — scope expanded after
+discovering the dev DB holds real stream data recorded in error after the Aug 30
+outage; see WS0). Stream complete; this effort analyzes the collected inference data
+retrospectively.
 
 ## 1. Scope
 
-- **Analysis target: `prod_inference.db` only** (53,366 rows, 2026-08-07 15:00 →
-  2026-08-30 18:49 UTC). This is where the live stream ran and the real models were exercised.
-- `dev_inference.db` is retained in the data store for **historical purposes only** and is
-  **not** analyzed (it contains Sep 5 – Oct 26 data of uncertain provenance).
+- **Analysis targets: `prod_inference.db` + `dev_inference.db`, re-integrated (WS0).**
+  The run's recorded results span both DBs: prod holds Aug 7 → Aug 30 (53,366 rows);
+  after the Aug 30 outage, the script was restarted **writing to the dev DB in error**
+  (lost `--prod` flag), so dev holds Sep 5 → Oct 26 — 117,623 rows of genuine stream
+  data, plus one stray manual-test row (Aug 6 10:45, `local`, guess "3:15", no image).
+- **WS0 re-integration**: union the two DBs, manually inspect, and keep only the four
+  main providers (`local`, `gemini`, `openai`, `claude`) — no extraneous test providers
+  are integrated. The re-integrated dataset is the single analysis source for all
+  workstreams.
 - Google Drive backup DBs were removed from the local store; the Drive folder remains the
   bulk archive.
 - **Known data gaps are real** (script crashes that were not resurrected — not backup omissions):
@@ -17,14 +24,14 @@ collected inference data retrospectively.
   - Full stream outage Aug 30 – Sep 5 2026: captures and recording both stopped. The prod
     dataset simply ends Aug 30 18:49 UTC.
 - **Out of scope:** recovering image-only periods by re-running vision models on the frames;
-  TTS/streaming artifacts; any analysis of the dev DB.
+  TTS/streaming artifacts.
 
 ## 2. Data inventory
 
 | Asset | Location | Contents |
 |---|---|---|
-| `prod_inference.db` | `analysis/data/backup/` (validated copy in `analysis/data/ingest/`) | 53,366 inference rows, 4 providers |
-| `dev_inference.db` | same | 117,624 rows — historical only |
+| `prod_inference.db` | `analysis/data/backup/` (validated copy in `analysis/data/ingest/`) | 53,366 inference rows, 4 providers, Aug 7 → Aug 30 |
+| `dev_inference.db` | same | 117,624 rows — Sep 5 → Oct 26 real stream data (recorded in error after the Aug 30 outage) + 1 stray test row |
 | `ai-tells-time-images.zip` | `analysis/data/backup/` | 110,839 PNG clock captures, Aug 4 → Oct 26 (~0.18 MB each, 640×360) |
 | `manifest.json` | `analysis/data/ingest/` | ingest summary + scope note (`analysis_targets: ["prod_inference.db"]`) |
 
@@ -39,13 +46,30 @@ Data facts established during ingestion:
   `reference_system_time`, and treated **circularly** (12-hour clock face).
 - `model_name` equals `provider_family` in all prod rows — the schema's per-model-version
   tracking never materialized; model swaps cannot be distinguished within a provider.
-- Timestamp format is near-uniform ISO-8601 UTC (`+00:00`); a handful of rows lack
-  microseconds (cosmetic; handle in parsing).
-- Image joins: every prod row references a captured frame filename; all referenced frames
-  exist in the zip. Extract frames **selectively** (the zip is 21 GB; disk budget does not
-  allow unpacking everything).
+- Timestamp format is near-uniform ISO-8601 UTC (`+00:00`); 5 rows lack microseconds —
+  4 are legitimate exact-minute captures in Sep–Oct, 1 is the stray Aug 6 test row.
+- Provider inventory: both current DBs contain exactly the four main providers — no
+  extraneous test models remain (unlike the retired Drive-backup dev DB, which had
+  `gemini-1.5-flash` test rows).
+- Image joins: every prod row references a captured frame filename; the dev DB's stray
+  test row has none. All referenced frames exist in the zip. Extract frames
+  **selectively** (the zip is 21 GB; disk budget does not allow unpacking everything).
 
 ## 3. Workstreams
+
+### WS0 — Data re-integration
+- Union `prod_inference.db` + `dev_inference.db` into the canonical analysis dataset.
+  The spans are disjoint (prod ends Aug 30 18:49 UTC; dev's real data starts Sep 5
+  17:10 UTC), but verify no duplicate/overlapping timestamps at the seam.
+- Manual inspection pass before the dataset is trusted:
+  - provider/model inventory — expect exactly the four main providers, no test models;
+  - the stray Aug 6 10:45 `local` row (manual `record_inference.py` test; guess "3:15",
+    no image reference) — drop or quarantine;
+  - timestamp format variants (5 rows lack microseconds);
+  - image-reference integrity across both DBs.
+- Filter rule: keep only `local`, `gemini`, `openai`, `claude`; drop anything else.
+- Deliverable: re-integrated dataset under `analysis/data/ingest/` +
+  `analysis/reports/00_reintegration.md` inspection log.
 
 ### WS1 — EDA & data quality report
 - Coverage: rows/day histogram vs expected cadence (1,440 local + 288×3 external); identify
@@ -75,7 +99,9 @@ Data facts established during ingestion:
 
 ### WS5 — Temporal effects
 - Accuracy/offset by hour-of-day in **PST** (stream-local time; glare/lighting hypothesis),
-  day-of-week, and drift across Aug 7 → Aug 30 (weekly rolling accuracy).
+  day-of-week, and **full-run drift**: weekly rolling accuracy across the entire
+  re-integrated span (Aug 7 → Oct 26) — do the models degrade, improve, or hold over
+  the ~12-week run? The Aug 30 – Sep 5 outage gap sits mid-timeline.
 - Deliverable: `analysis/reports/05_temporal.md`.
 
 ### WS6 — Frame-level analysis (optional, depends on WS3/WS4 findings)
@@ -107,6 +133,7 @@ SQLite directly (no conversion); PST for stream-local time display, UTC for stor
 
 ## 5. Execution order
 
-WS1 → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
-WS1 and WS2 first because everything downstream depends on the data-quality picture and
+WS0 → WS1 → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
+WS0 comes first because every downstream workstream consumes the re-integrated dataset;
+WS1 and WS2 next because everything after them depends on the data-quality picture and
 the headline numbers.

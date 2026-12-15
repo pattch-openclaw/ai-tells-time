@@ -18,8 +18,11 @@ analysis/
 
 Rules:
 - `data/backup/` is the untouched backup — analysis scripts only ever read from `data/ingest/`.
-- **Analysis scope (decided 2026-12-15): `prod_inference.db` ONLY.**
-  `dev_inference.db` is retained for historical purposes and is NOT analyzed.
+- **Analysis scope (revised 2026-12-15): `prod_inference.db` + `dev_inference.db`,
+  re-integrated via WS0 (see PLAN.md).** After the Aug 30 outage the script was
+  restarted writing to the dev DB in error, so dev holds real stream data for
+  Sep 5 – Oct 26. Only the four main providers (local/gemini/openai/claude) are
+  integrated; test providers are excluded.
   Google Drive backup DBs were removed from the local store (not needed).
 - Known data gaps are real, not backup omissions: the inference script crashed
   at points and was not resurrected — e.g. a ~35 h recording outage on Aug 6-7
