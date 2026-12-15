@@ -1,0 +1,4 @@
+gdown>=6.5
+pandas>=2.2
+duckdb>=1.1
+matplotlib>=3.9
