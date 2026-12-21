@@ -378,3 +378,117 @@ def seam_overlap(prod: pd.DataFrame, dev: pd.DataFrame) -> int:
 def distinct_image_refs(df: pd.DataFrame) -> int:
     """How many distinct frames the dataset references."""
     return int(df["captured_image_filename"].nunique())
+
+
+# --------------------------------------------------------------------------
+# Coverage / cadence (data-quality workstream)
+# --------------------------------------------------------------------------
+
+def daily_pivot(daily: pd.DataFrame, providers: list[str]) -> pd.DataFrame:
+    """Wide day × provider count frame (missing combos filled with 0)."""
+    pivot = daily.pivot(index="day", columns="provider_family", values="n")
+    pivot = pivot.reindex(columns=providers).fillna(0).astype(int)
+    return pivot
+
+
+def short_days(pivot: pd.DataFrame, expected: dict[str, int],
+               large_gap_ratio: float = 0.7) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split below-cadence days into (large-gap days, near-full days).
+
+    A day is a *large gap* if any provider fell below ``large_gap_ratio`` of its
+    expectation; otherwise it is *near-full* (a handful of missed minutes).
+    Returns two frames indexed by day with the same columns as ``pivot``.
+    """
+    exp = pd.Series(expected).reindex(pivot.columns)
+    ratio = pivot.div(exp, axis=1)
+    below = pivot.lt(exp, axis=1).any(axis=1)
+    large = pivot[below & ratio.min(axis=1).lt(large_gap_ratio)]
+    near_full = pivot[below & ~pivot.index.isin(large.index)]
+    return large, near_full
+
+
+def worst_miss(near_full: pd.DataFrame, expected: dict[str, int]) -> tuple[int, str, str] | None:
+    """Largest single shortfall among near-full days: (rows, provider, day)."""
+    if near_full.empty:
+        return None
+    exp = pd.Series(expected).reindex(near_full.columns)
+    gap = (exp - near_full)
+    stacked = gap.stack()
+    (day, provider), value = stacked.idxmax(), int(stacked.max())
+    return value, str(provider), str(day.date())
+
+
+def collapse_gaps(gaps: pd.DataFrame) -> pd.DataFrame:
+    """Collapse per-provider rows of the same outage into one row per gap.
+
+    Input: :func:`gaps` output (one row per provider per gap). Output: one row
+    per distinct gap window with ``start``, ``end``, ``minutes`` (max), and
+    ``providers`` (count of providers affected). Gaps are grouped by their
+    *end* timestamp — an outage ends when recording resumes, which is shared
+    across providers even though each provider's last pre-outage row differs by
+    seconds. Grouping on the start would split one outage into several rows.
+    """
+    if gaps.empty:
+        return pd.DataFrame(columns=["start", "end", "minutes", "providers"])
+    g = gaps.copy()
+    out = (g.groupby("gap_end")
+            .agg(start=("gap_start", "min"), end=("gap_end", "max"),
+                 minutes=("gap_minutes", "max"), providers=("provider_family", "nunique"))
+            .reset_index(drop=True))
+    return out.sort_values("minutes", ascending=False).reset_index(drop=True)
+
+
+# --------------------------------------------------------------------------
+# Image references and the degenerate-frame screen
+# --------------------------------------------------------------------------
+
+def referenced_frames(df: pd.DataFrame) -> set[str]:
+    """Distinct frame filenames referenced by the dataset."""
+    return set(df["captured_image_filename"].dropna().unique())
+
+
+def archive_membership(referenced: set[str], archived: set[str]) -> dict[str, set[str]]:
+    """Compare referenced frames against the archive's PNG basenames.
+
+    Returns {"missing": referenced-but-not-archived, "unreferenced":
+    archived-but-never-referenced}.
+    """
+    return {"missing": referenced - archived, "unreferenced": archived - referenced}
+
+
+#: Thresholds for the degenerate-frame screen: a capture is degenerate when its
+#: luminance stats say it carries no readable clock. Loose on purpose — this is
+#: a regression guard, not a cleanup step (the full-archive scan found zero).
+DEGENERATE_THRESHOLDS = {
+    "std_lt": 10.0,          # near-uniform luminance
+    "frac_extreme_gt": 0.9,  # >90% of pixels blown out or crushed
+    "mean_lt": 20.0,         # effectively black frame
+    "mean_gt": 235.0,        # effectively white frame
+}
+
+
+def degenerate_frames(fstats: pd.DataFrame,
+                      thresholds: dict[str, float] | None = None) -> pd.DataFrame:
+    """Frames whose luminance stats indicate a degenerate capture.
+
+    ``fstats`` columns: frame, mean, std, frac_white, frac_black (as cached by
+    the data-quality workstream's scan). Thresholds default to
+    :data:`DEGENERATE_THRESHOLDS`.
+    """
+    t = thresholds or DEGENERATE_THRESHOLDS
+    return fstats[
+        (fstats["std"] < t["std_lt"])
+        | (fstats["frac_white"] > t["frac_extreme_gt"])
+        | (fstats["frac_black"] > t["frac_extreme_gt"])
+        | (fstats["mean"] < t["mean_lt"])
+        | (fstats["mean"] > t["mean_gt"])
+    ]
+
+
+def invalid_rows(df: pd.DataFrame, fstats: pd.DataFrame,
+                 thresholds: dict[str, float] | None = None) -> pd.DataFrame:
+    """Dataset rows whose referenced frame is degenerate — these are invalid."""
+    deg = degenerate_frames(fstats, thresholds)
+    if deg.empty:
+        return df.iloc[0:0]
+    return df[df["captured_image_filename"].isin(set(deg["frame"]))]
