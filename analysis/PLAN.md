@@ -118,13 +118,19 @@ Data facts established during ingestion:
 - Characterize conditions (glare, angle, hand position) behind systematic errors.
 - Deliverable: `analysis/reports/06_frames.md` + extracted-frame gallery (git-ignored).
 
-### WS7 — Image outlier detection (added 2026-12-22)
+### WS7 — Image outlier detection & invalidation (added 2026-12-22; resequenced
+2026-12-22 to run immediately after WS1, before any analysis workstream)
 
 **Goal:** find frames that are significantly out of distribution relative to the rest of
 the corpus — any class of anomaly, not just the degenerate-brightness case WS1's validity
 screen covers (all-white/all-black captures, camera faults). Such frames skew every model's
 reading and should invalidate the affected rows. WS1's screen is a structural regression
 guard with loose thresholds; this workstream is the statistical hunt.
+
+**Position in the pipeline: a gate, not an analysis workstream.** Outlier detection,
+manual inspection, and approve/discard decisions happen **before** WS2–WS6 run, so no
+analysis result is ever computed on a corpus that hasn't been screened. The output of this
+workstream is a *validated dataset*, consumed by everything downstream.
 
 **Corpus structure that shapes the methods:** the frames are *not* i.i.d. — a fixed camera
 watches a fixed clock, so "normal" is extremely tight (same scene geometry, same lighting
@@ -175,13 +181,23 @@ machinery rather than standing alone.
   signed error across providers? If not, they're benign variation. (WS1 already established
   brightness quintiles do *not* correlate with accuracy, so this is a real test.)
 
-**Gating:** runs **before** any task-specific model training (STATUS.md goal #2) so the
-training corpus is screened for corrupted/unrepresentative frames. Depends on WS1's validity
-screen existing (it provides the baseline feature extractor and the cache pattern).
+**Gating:** runs **before WS2–WS6** (no analysis on an unscreened corpus) and before any
+task-specific model training (STATUS.md goal #2). Depends on WS1's validity screen existing
+(it provides the baseline feature extractor and the cache pattern).
 
-- Deliverable: `analysis/reports/07_image_outliers.md` + flagged-frame gallery (git-ignored)
-  + a machine-readable outlier list (`analysis/data/outliers.csv`, git-ignored) that downstream
-  workstreams and any training pipeline can consume to invalidate affected rows.
+**Approve/discard workflow (the point of the gate):**
+1. Detectors A and B produce a ranked candidate list with scores.
+2. Candidates are extracted (WS6's selective-extraction machinery) and **manually inspected**.
+3. Each candidate is **approved** (genuine anomaly → row invalidated, frame excluded from
+   the validated dataset) or **discarded** (benign variation → row kept). Decisions are
+   recorded with rationale in the report — this is a human-in-the-loop step, not automatic.
+4. The validated dataset (canonical rows minus invalidated ones) is what WS2–WS6 and any
+   training pipeline consume; the outlier list and decision log travel with it.
+
+- Deliverable: `analysis/reports/07_image_outliers.md` (candidate list, scores, inspection
+  decisions + rationale) + flagged-frame gallery (git-ignored) + a machine-readable validated
+  dataset manifest (`analysis/data/validated_manifest.json`, git-ignored) listing invalidated
+  rows and the approved-outlier frames, consumed by downstream workstreams.
 
 ### Reporting
 - Each workstream writes markdown + PNG charts to `analysis/reports/` (see §4.1 for the
@@ -263,16 +279,13 @@ Rules:
 
 ## 5. Execution order
 
-WS0 → WS1 → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
-WS0 comes first because every downstream workstream consumes the re-integrated dataset;
-WS1 and WS2 next because everything after them depends on the data-quality picture and
-the headline numbers.
+WS0 → WS1 → **WS7 (gate)** → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
 
-**WS7 (image outlier detection) is a gate, not a tail item.** It runs after WS1 (which
-provides the validity screen and feature-extraction pattern it builds on) and **before** any
-task-specific model training effort (STATUS.md goal #2): you don't train on a corpus you
-haven't screened for corrupted/unrepresentative frames. Within the analysis-only chain it can
-run in parallel with WS2–WS5 since it consumes frames + the canonical dataset, not their
-outputs; its outlier list feeds back into row validity for everything downstream.
-WS6 (frame-level characterization) naturally follows WS7 — WS7 produces the candidate
-outlier set, WS6 extracts and characterizes those frames.
+- WS0 first: every downstream workstream consumes the re-integrated dataset.
+- WS1 next: the data-quality picture and headline numbers everything after depends on.
+- **WS7 is a gate between WS1 and the analysis workstreams.** Outlier detection, manual
+  inspection, and approve/discard decisions happen *before* WS2–WS6 run, so no analysis
+  result is computed on an unscreened corpus. Its output — the validated dataset — is what
+  WS2–WS6 consume. It also gates any task-specific model training (STATUS.md goal #2).
+- WS6 (frame-level characterization) follows WS7 naturally: WS7 produces the candidate
+  outlier set and inspection decisions; WS6 extracts and characterizes the approved frames.
