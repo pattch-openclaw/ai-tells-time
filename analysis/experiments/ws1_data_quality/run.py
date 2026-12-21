@@ -112,6 +112,65 @@ def main() -> int:
               f"- archived but never referenced (e.g. recording-outage periods): {len(unreferenced):,}",
               ""]
 
+    # --- image-side validity screen -------------------------------------------
+    # Degenerate frames (near-uniform brightness: all-white/all-black captures,
+    # camera faults) would skew every model's reading of the frame and invalidate
+    # the row. Stats are cached under data/ (git-ignored) so re-runs are cheap;
+    # delete the cache to force a rescan. Thresholds are deliberately loose —
+    # this is a regression guard, not a cleanup step (the 2026-12-21 full scan
+    # found zero degenerate frames; see PLAN.md §3 WS1).
+    import io
+    from PIL import Image
+    import numpy as np
+
+    DEGENERATE = {
+        "std_lt": 10.0,          # near-uniform luminance
+        "frac_extreme_gt": 0.9,  # >90% of pixels blown out or crushed
+        "mean_lt": 20.0,         # effectively black frame
+        "mean_gt": 235.0,        # effectively white frame
+    }
+    stats_cache = db.ANALYSIS_DIR / "data" / "frame_stats.csv"
+    if stats_cache.exists():
+        fstats = pd.read_csv(stats_cache)
+        scanned_from_cache = True
+    else:
+        stats_rows = []
+        with zipfile.ZipFile(BACKUP_ZIP) as zf:
+            png_names = [e for e in zf.namelist()
+                         if e.endswith(".png") and not e.startswith("__MACOSX")]
+            for name in png_names:
+                a = np.asarray(Image.open(io.BytesIO(zf.read(name))).convert("L"), dtype=np.uint8)
+                stats_rows.append((Path(name).name, float(a.mean()), float(a.std()),
+                                   float((a > 250).mean()), float((a < 5).mean())))
+        fstats = pd.DataFrame(stats_rows, columns=["frame", "mean", "std", "frac_white", "frac_black"])
+        stats_cache.parent.mkdir(parents=True, exist_ok=True)
+        fstats.to_csv(stats_cache, index=False)
+        scanned_from_cache = False
+
+    degenerate = fstats[
+        (fstats["std"] < DEGENERATE["std_lt"])
+        | (fstats["frac_white"] > DEGENERATE["frac_extreme_gt"])
+        | (fstats["frac_black"] > DEGENERATE["frac_extreme_gt"])
+        | (fstats["mean"] < DEGENERATE["mean_lt"])
+        | (fstats["mean"] > DEGENERATE["mean_gt"])
+    ]
+    # Which degenerate frames (if any) are referenced by kept rows?
+    deg_refs = int(degenerate["frame"].isin(refs).sum()) if len(degenerate) else 0
+
+    lines += ["## Image-side validity screen (degenerate frames)", "",
+              f"- frames scanned: {len(fstats):,}"
+              f"{' (from cache; delete data/frame_stats.csv to rescan)' if scanned_from_cache else ''}",
+              f"- luminance: mean of per-frame means {fstats['mean'].mean():.1f} "
+              f"(range {fstats['mean'].min():.1f}–{fstats['mean'].max():.1f}); "
+              f"per-frame std range {fstats['std'].min():.1f}–{fstats['std'].max():.1f}",
+              f"- degenerate frames (std<{DEGENERATE['std_lt']:g} or >"
+              f"{DEGENERATE['frac_extreme_gt']:g} extreme pixels or mean outside "
+              f"[{DEGENERATE['mean_lt']:g}, {DEGENERATE['mean_gt']:g}]): {len(degenerate):,}",
+              f"- degenerate frames referenced by kept rows (invalid rows): {deg_refs:,}"]
+    if len(degenerate):
+        lines += ["", degenerate.to_markdown(index=False), ""]
+    lines.append("")
+
     # --- failure inventory ---------------------------------------------------
     fails = con.sql(f"""
         SELECT provider_family, COUNT(*) AS failures,
@@ -121,7 +180,8 @@ def main() -> int:
     lines += ["## Failure inventory", "", fails.to_markdown(index=False), ""]
 
     # --- verdict ---------------------------------------------------------------
-    ok = len(dupes) == 0 and null_off == 0 and acc_mismatch == 0 and len(missing) == 0
+    ok = (len(dupes) == 0 and null_off == 0 and acc_mismatch == 0
+          and len(missing) == 0 and deg_refs == 0)
     lines += ["## Verdict", "",
               f"- dataset clean for downstream work: {'YES' if ok else 'NO — investigate above'}", ""]
 

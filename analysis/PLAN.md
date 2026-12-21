@@ -77,6 +77,13 @@ Data facts established during ingestion:
   sub-hour gaps inside the prod window.
 - Anomalies: timestamp format variants, duplicate timestamps, NULL offsets on successful
   rows, image-reference integrity.
+- **Image-side validity screen (added 2026-12-21):** degenerate frames (near-uniform
+  brightness — all-white/all-black captures, camera faults) would skew every model's
+  reading of the frame and should invalidate the row. Full-archive scan of cheap
+  per-frame stats (mean/std/extreme-pixel fraction) completed 2026-12-21: **zero
+  degenerate frames** across all 110,839 PNGs (min std 25.1; no frame >16% extreme
+  pixels), and accuracy is flat across brightness quintiles — so the screen is a
+  regression guard in WS1, not a cleanup step. Thresholds live in WS1's run.py.
 - Deliverable: `analysis/reports/01_data_quality.md` + gap table.
 
 ### WS2 — Model leaderboard

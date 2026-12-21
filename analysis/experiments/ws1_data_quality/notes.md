@@ -14,3 +14,26 @@ Findings recorded as the work happens.
   everything under `ai-tells-time-output/` and carries `__MACOSX` junk entries).
   Unreferenced PNGs are expected: the archive spans Aug 4 → Oct 26 including the
   Aug 6–7 recording outage where frames exist but no results were written.
+
+## Image-side validity screen (added 2026-12-21, after review)
+
+Motivation: a degenerate frame (all-white/all-black capture, camera fault) would
+skew every model's reading of it, so such rows should be invalid. Ran the full
+scan before writing the check, to learn whether the data is rich enough for this
+failure mode to matter:
+
+- **Full-archive scan (all 110,839 PNGs, grayscale mean/std/extreme-pixel
+  fraction): zero degenerate frames.** Per-frame std ranges 25.1–81.9 (a uniform
+  frame would be ~0); no frame exceeds 16% extreme pixels; per-frame means span
+  37.0–173.6 with none near the black/white ends.
+- **Brightness does not confound accuracy:** joining frame stats to inference
+  rows, accuracy is flat across brightness quintiles (0.350–0.357) and the
+  extreme-brightness tail (≤94 or ≥107 mean luminance, n=3,419) shows no error
+  elevation (acc 0.335 vs 0.350 baseline, mean |offset| ~equal).
+- So the screen is implemented as a **regression guard** in WS1 with loose
+  thresholds (std<10, >90% extreme pixels, mean outside [20, 235]) — it would
+  catch a genuinely broken capture but not chase benign lighting variation.
+  Any degenerate frame referenced by a kept row fails the WS1 verdict.
+- Per-frame stats are cached at `data/frame_stats.csv` (git-ignored) because the
+  full scan reads ~21 GB; delete the cache to force a rescan. The cache makes
+  re-runs ~1 s instead of ~4 min.

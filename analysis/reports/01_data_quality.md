@@ -42,6 +42,13 @@ Days below expected cadence (local=1440, externals=288/day):
 - referenced but missing from archive: 0
 - archived but never referenced (e.g. recording-outage periods): 3,978
 
+## Image-side validity screen (degenerate frames)
+
+- frames scanned: 110,839 (from cache; delete data/frame_stats.csv to rescan)
+- luminance: mean of per-frame means 99.3 (range 37.0–173.6); per-frame std range 25.1–81.9
+- degenerate frames (std<10 or >0.9 extreme pixels or mean outside [20, 235]): 0
+- degenerate frames referenced by kept rows (invalid rows): 0
+
 ## Failure inventory
 
 | provider_family   |   failures |   pct_of_provider |
