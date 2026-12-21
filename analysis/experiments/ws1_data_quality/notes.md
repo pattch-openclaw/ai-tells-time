@@ -37,3 +37,19 @@ failure mode to matter:
 - Per-frame stats are cached at `data/frame_stats.csv` (git-ignored) because the
   full scan reads ~21 GB; delete the cache to force a rescan. The cache makes
   re-runs ~1 s instead of ~4 min.
+
+## Report terseness (2026-12-22, after review)
+
+The report was verbose for what is a basic observation — most days had full
+cadence, some gaps existed. Rewritten so each check states its result in one
+line and only expands when something is actually wrong:
+
+- Coverage: one headline line (days at full cadence vs short), then a single
+  sentence splitting short days into large-gap vs near-full with the worst miss
+  named — instead of a 10-row table.
+- Gaps: per-provider duplicate rows of the same outage collapsed into one line
+  ("Aug 30 → Sep 05: 5.9 days, all 4 providers").
+- Integrity/failures/validity: one line each; detail tables appear only on
+  failure (duplicates, NULL offsets, missing frames, degenerate frames).
+- Verdict unchanged in substance (still YES); the report is now ~25 lines
+  instead of ~60.
