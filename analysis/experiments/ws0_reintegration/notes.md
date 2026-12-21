@@ -31,3 +31,13 @@ Facts verified directly against `data/ingest/` before writing any experiment cod
   (this drops exactly the stray test row; no other row lacks a reference).
 - Timestamps cast to `TIMESTAMPTZ WITH TIME ZONE`, session timezone UTC.
 - `source_db` column retained ('prod'/'dev') for provenance in downstream reports.
+
+## Revision (2026-12-21, after review)
+
+- WS0 report now lists every dropped row with its explicit `drop_reasons`
+  (provider-not-in-main-four / no-image-reference), plus a prose statement of the
+  two filter rules mirrored from `db.py`. Previously the table showed only a
+  boolean `no_image` flag and the reason had to be inferred; a row failing both
+  rules would have been ambiguous. Fallback text changed from "none beyond the
+  stray test row" (which assumed the known outcome) to a neutral "none — every
+  raw row passed both filters".

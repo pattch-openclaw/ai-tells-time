@@ -56,19 +56,39 @@ def main() -> int:
     lines.append("")
 
     # --- dropped rows detail --------------------------------------------
+    # Mirror the loader's two filter rules (db.py) and label each dropped row
+    # with the rule(s) that removed it, so the report explains every exclusion.
     main_list = ", ".join(f"'{p}'" for p in db.MAIN_PROVIDERS)
     dropped = con.sql(f"""
-        SELECT source_db, provider_family, reference_system_time, time_guess,
-               captured_image_filename IS NULL AS no_image
+        SELECT source_db, id, provider_family, reference_system_time, time_guess,
+               captured_image_filename,
+               concat_ws('; ',
+                   CASE WHEN provider_family NOT IN ({main_list})
+                        THEN 'provider not in main four (' || provider_family || ')'
+                        END,
+                   CASE WHEN captured_image_filename IS NULL
+                        THEN 'no image reference (not a stream capture)'
+                        END
+               ) AS drop_reasons
         FROM (
             SELECT *, 'prod' AS source_db FROM sqlite_scan('{db.PROD_DB}', 'inference_results')
             UNION ALL
             SELECT *, 'dev' AS source_db FROM sqlite_scan('{db.DEV_DB}', 'inference_results')
         )
         WHERE provider_family NOT IN ({main_list}) OR captured_image_filename IS NULL
+        ORDER BY reference_system_time
     """).df()
-    lines += ["## Dropped rows", "", dropped.to_markdown(index=False) if len(dropped)
-              else "- none beyond the stray test row", ""]
+    lines += ["## Dropped rows",
+              "",
+              "Filter rules (mirrored from `src/ai_tells_analysis/db.py`): a row is kept only if",
+              "its `provider_family` is one of the four main providers **and** it references a",
+              "captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its",
+              "reason(s):",
+              ""]
+    if len(dropped):
+        lines += [dropped.to_markdown(index=False), ""]
+    else:
+        lines += ["- none — every raw row passed both filters", ""]
 
     # --- seam check -------------------------------------------------------
     seam = con.sql(f"""
