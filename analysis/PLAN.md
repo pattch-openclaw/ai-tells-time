@@ -127,7 +127,7 @@ analysis/
   README.md          <- data-store rules
   ingest.py          <- backup -> validated working copies + manifest
   pyproject.toml     <- package metadata + dependencies (editable install)
-  .venv/             <- uv-managed Python 3.12 env (git-ignored)
+  .venv is at the repo root (uv workspace); see root SETUP.md
   data/              <- git-ignored (backup/, ingest/, images/)
   src/ai_tells_analysis/   <- shared library package (§4.1)
   experiments/       <- one directory per workstream (§4.1)
@@ -167,7 +167,7 @@ analysis/
     plotting.py    # consistent chart styling; save-to-reports convention
   experiments/
     ws0_reintegration/
-      run.py       # entry point: analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+      run.py       # entry point: uv run python -m experiments.ws0_reintegration.run (from analysis/)
       notes.md     # findings written as the work happens (the "markdown cells")
     ws1_data_quality/   # same shape: run.py + notes.md
     ...                  # one directory per workstream WS0–WS6

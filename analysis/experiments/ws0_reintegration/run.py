@@ -10,7 +10,7 @@ repo's existing src.database.Database abstraction.
 Without --write this is a dry run: the report is generated exactly as usual,
 but nothing is written to the canonical DB location.
 
-Run:  analysis/.venv/bin/python -m experiments.ws0_reintegration.run [--write]
+Run:  uv run python -m experiments.ws0_reintegration.run [--write]
       (from the analysis/ directory)
 """
 

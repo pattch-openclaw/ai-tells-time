@@ -4,10 +4,10 @@
 PLAN.md §4.1: "A top-level runner executes WS0→WS5 in order and fails fast on
 the first error." Each experiment is independently runnable too:
 
-    analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+    uv run python -m experiments.ws0_reintegration.run
 
 Usage (from anywhere):
-    analysis/.venv/bin/python analysis/run_all.py [ws0 ws1 ...]   # subset, in order given
+    uv run python analysis/run_all.py [ws0 ws1 ...]   # subset, in order given
 """
 
 from __future__ import annotations

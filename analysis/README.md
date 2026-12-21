@@ -36,29 +36,33 @@ Rules:
 
 ## Usage
 
-```bash
-# one-time setup
-uv venv analysis/.venv --python 3.12
-uv pip install --python analysis/.venv/bin/python -e analysis/ -e .
+The analysis package is a member of the repo's **uv workspace** (see the root
+`pyproject.toml` / `SETUP.md`). One command installs everything — the root
+pipeline package and this one — into a single `.venv` at the repo root, with
+versions pinned by the root `uv.lock`:
 
-# ingest the backup (after placing files in data/backup/)
-analysis/.venv/bin/python analysis/ingest.py
+```bash
+# one-time setup (from the repo root)
+uv sync --all-packages
+
+# ingest the backup (after placing files in analysis/data/backup/)
+uv run python analysis/ingest.py
 
 # one-off: re-integrate and export the canonical DB (dry run by default;
-# --write performs the export to data/ingest/canonical_inference.db)
-cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run --write
+# --write performs the export to analysis/data/ingest/canonical_inference.db)
+uv run python -m experiments.ws0_reintegration.run --write   # from analysis/
 
 # run a workstream experiment (from the analysis/ directory)
-cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run
+uv run python -m experiments.ws0_reintegration.run
 
-# or run everything in order, fail-fast (PLAN.md §5)
-analysis/.venv/bin/python analysis/run_all.py
+# or run everything in order, fail-fast (PLAN.md §5), from the repo root
+uv run python analysis/run_all.py
 ```
 
-The two editable installs (`-e analysis/` and `-e .`) put `ai_tells_analysis`
-and the repo's `src` package on the venv's path, so experiment scripts import
-them normally — no `sys.path` manipulation anywhere. `analysis/requirements.txt`
-is kept for reference; the dependencies are declared in `analysis/pyproject.toml`.
+Because the workspace install puts `ai_tells_analysis` and the repo's `src`
+package on the venv's path, experiment scripts import them normally — no
+`sys.path` manipulation anywhere. Dependencies are declared in
+`analysis/pyproject.toml`; `analysis/requirements.txt` is kept only as a pointer.
 
 Generated reports and charts land in `analysis/reports/` and are committed.
 Matplotlib's config dir is redirected to `analysis/.mplconfig/` (git-ignored)

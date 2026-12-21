@@ -12,6 +12,10 @@ under `analysis/`.
 
 ## Installation
 
+The repository is a **uv workspace** with two members: the root pipeline package
+(`ai-tells-time`) and the data-analysis package (`analysis/`, member
+`ai-tells-analysis`). Both are installed into a single `.venv` at the repo root.
+
 ```bash
 # Clone the repository
 cd /Users/sam/Coding/ai-tells-time
@@ -20,16 +24,19 @@ cd /Users/sam/Coding/ai-tells-time
 # Clean slate: remove old venv and lockfile
 rm -rf .venv uv.lock
 
-# Install dependencies with uv
-uv sync
+# Install all workspace members + their dependencies with uv
+uv sync --all-packages
 ```
 
 If you need to regenerate the lockfile:
 
 ```bash
 uv lock
-uv sync
+uv sync --all-packages
 ```
+
+Run anything in the workspace with `uv run` from the repo root, e.g.
+`uv run python analysis/run_all.py` or `uv run pytest`.
 
 ## Configuration
 

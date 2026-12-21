@@ -105,7 +105,7 @@ Architecture summary — all code preserved as-is:
 ### Running the pipeline locally (for reproduction)
 
 ```bash
-uv sync
+uv sync --all-packages   # workspace: root pipeline + analysis/ package
 
 # Configuration: ~/.config/ai-tells-time/.env (see .env.example / ENVIRONMENT.md)
 # Requires OBS WebSocket credentials; API keys per provider you enable.
@@ -175,7 +175,7 @@ The stream is permanently off, so the old two-tier workflow (feature → `dev` �
 to `main`, because `main` rode a live broadcast) is **retired**:
 
 1. Branch from `main`: `git checkout -b feature/your-thing origin/main`
-2. `uv sync && uv run pytest`
+2. `uv sync --all-packages && uv run pytest`
 3. Push, open a PR against `main`, merge after review.
 
 The `dev` branch is retired and no longer updated. The GitHub Actions deploy workflow

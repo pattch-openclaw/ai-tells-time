@@ -19,7 +19,7 @@ no stream-impact caveats.
    ```
 2. Sync dependencies and run tests:
    ```bash
-   uv sync
+   uv sync --all-packages
    uv run pytest
    ```
 3. Push and open a PR against `main`; merge after review.
