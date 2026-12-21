@@ -57,6 +57,27 @@ def test_figure_embeds_image_and_warns_on_missing(tmp_path, capsys):
     assert "figure not found" in capsys.readouterr().err
 
 
+def test_pipes_in_labels_and_cells_are_escaped():
+    # A literal "|" in free text must not split a pipe-table row.
+    report = reporting.Report()
+    report.stats({"is_accurate inconsistent with |offset| <= 5": 0})
+    rendered = report.render()
+    assert "\\|" in rendered
+
+    def unescaped_pipes(line: str) -> int:
+        # Count only "|" not preceded by a backslash (column separators).
+        return len([m for m in __import__("re").finditer(r"(?<!\\)\|", line)])
+
+    rows = [ln for ln in rendered.splitlines() if ln.startswith("|")]
+    assert len({unescaped_pipes(ln) for ln in rows}) == 1
+
+    frame = pd.DataFrame({"text": ["a | b"], "n": [1]})
+    report2 = reporting.Report()
+    report2.table(frame)
+    rows2 = [ln for ln in report2.render().splitlines() if ln.startswith("|")]
+    assert len({unescaped_pipes(ln) for ln in rows2}) == 1
+
+
 def test_heading_level_validated():
     with pytest.raises(ValueError):
         reporting.Report().heading("bad", level=7)
