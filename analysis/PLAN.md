@@ -118,6 +118,71 @@ Data facts established during ingestion:
 - Characterize conditions (glare, angle, hand position) behind systematic errors.
 - Deliverable: `analysis/reports/06_frames.md` + extracted-frame gallery (git-ignored).
 
+### WS7 — Image outlier detection (added 2026-12-22)
+
+**Goal:** find frames that are significantly out of distribution relative to the rest of
+the corpus — any class of anomaly, not just the degenerate-brightness case WS1's validity
+screen covers (all-white/all-black captures, camera faults). Such frames skew every model's
+reading and should invalidate the affected rows. WS1's screen is a structural regression
+guard with loose thresholds; this workstream is the statistical hunt.
+
+**Corpus structure that shapes the methods:** the frames are *not* i.i.d. — a fixed camera
+watches a fixed clock, so "normal" is extremely tight (same scene geometry, same lighting
+rig) with slow drift (day/night, seasons) and occasional legitimate variation (glare, a hand
+passing). Outliers must therefore be defined **relative to local/temporal context**, not the
+global distribution, or every dark-at-2am frame becomes a false positive.
+
+**Two categorical approaches** (chosen to cover disjoint failure-mode classes; a third
+approach was considered and deferred — see below):
+
+**A. Learned-representation OOD detection (structural anomalies).**
+Run a pretrained vision backbone as a *frozen* feature extractor (DINOv2, CLIP ViT-B/32, or
+SigLIP) over all 110,839 frames → ~300 MB of embeddings. In embedding space apply classical
+outlier detection: **Isolation Forest** (cheap baseline), **kNN distance / LOF** (local
+density — flags frames odd relative to their lighting/temporal neighbors), and **Mahalanobis
+/ GMM** on the bulk (parametric OOD score). Catches *structural* anomalies that pixel
+statistics cannot: occluded clock, camera knocked askew, foreign object in frame, a frame
+from a different scene entirely. One-time GPU extraction (minutes); every detector then runs
+in seconds and is cheap to iterate.
+
+**B. Temporal residual detection (transient/scene-change anomalies).**
+The scene is static, so register each frame to a reference (phase correlation / ECC alignment)
+and score the **residual**: pixels that changed when nothing should have. Directly detects
+hand-in-frame, occlusion onset, glare flare, camera shift — with clean, interpretable scores.
+Complemented by change-point / MAD-residual detection over the per-frame feature *sequence*
+(so a frame is flagged for deviating from its ±N-minute neighbors, suppressing day/night
+false positives). Runs on CPU or GPU; extremely high precision for this specific rig.
+
+**Why these two:** A and B cover disjoint failure-mode classes — A finds frames that are
+*semantically* wrong (wrong scene, damaged structure), B finds frames that *changed* when
+they shouldn't have (transient events). Together they span the realistic anomaly space for a
+fixed-camera corpus; a single approach would leave one class unscreened.
+
+**Deferred (not built until A/B show a gap):** autoencoder reconstruction error (complementary
+structural detector, heavier to tune), deep one-class methods (Deep SVDD, PU-learning —
+published SOTA-ish but heavier), and the targeted registration residual folded into B's
+machinery rather than standing alone.
+
+**Validation (what makes the output "statistically meaningful" rather than a pile of flags):**
+- **Synthetic anomaly injection:** corrupt held-out frames in known ways (whiteout, blackframe,
+  blur, occlusion patch, JPEG-crush, shift) and measure each detector's recall/precision —
+  calibrates thresholds objectively instead of by eyeballing.
+- **Human-in-the-loop top-k:** inspect the top 50–100 flags per detector via WS6's
+  selective-extraction machinery; use as a small validation set.
+- **Cross-method consensus:** an outlier only one detector flags is unconfirmed; outliers
+  flagged by *independent* methods (A and B, plus WS1's screen) are the ones worth acting on.
+- **Downstream correlation:** the ultimate discriminator — do flagged frames show elevated
+  signed error across providers? If not, they're benign variation. (WS1 already established
+  brightness quintiles do *not* correlate with accuracy, so this is a real test.)
+
+**Gating:** runs **before** any task-specific model training (STATUS.md goal #2) so the
+training corpus is screened for corrupted/unrepresentative frames. Depends on WS1's validity
+screen existing (it provides the baseline feature extractor and the cache pattern).
+
+- Deliverable: `analysis/reports/07_image_outliers.md` + flagged-frame gallery (git-ignored)
+  + a machine-readable outlier list (`analysis/data/outliers.csv`, git-ignored) that downstream
+  workstreams and any training pipeline can consume to invalidate affected rows.
+
 ### Reporting
 - Each workstream writes markdown + PNG charts to `analysis/reports/` (see §4.1 for the
   structure; committed to the repo so results are shareable without running anything).
@@ -202,3 +267,12 @@ WS0 → WS1 → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
 WS0 comes first because every downstream workstream consumes the re-integrated dataset;
 WS1 and WS2 next because everything after them depends on the data-quality picture and
 the headline numbers.
+
+**WS7 (image outlier detection) is a gate, not a tail item.** It runs after WS1 (which
+provides the validity screen and feature-extraction pattern it builds on) and **before** any
+task-specific model training effort (STATUS.md goal #2): you don't train on a corpus you
+haven't screened for corrupted/unrepresentative frames. Within the analysis-only chain it can
+run in parallel with WS2–WS5 since it consumes frames + the canonical dataset, not their
+outputs; its outlier list feeds back into row validity for everything downstream.
+WS6 (frame-level characterization) naturally follows WS7 — WS7 produces the candidate
+outlier set, WS6 extracts and characterizes those frames.
