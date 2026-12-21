@@ -9,25 +9,25 @@
 
 ## Provider inventory (expected: exactly four main providers)
 
-| provider_family   |      n |   failures |   accuracy | first_ts                         | last_ts                          |
-|:------------------|-------:|-----------:|-----------:|:---------------------------------|:---------------------------------|
-| local             | 106861 |          0 |  0.441209  | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:44:00.002795+00:00 |
-| claude            |  21376 |        154 |  0.107317  | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
-| gemini            |  21376 |         58 |  0.46861   | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
-| openai            |  21376 |          1 |  0.0465475 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
+| provider_family   |      n | first_ts                         | last_ts                          |   failures |   accuracy |
+|:------------------|-------:|:---------------------------------|:---------------------------------|-----------:|-----------:|
+| local             | 106861 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:44:00.002795+00:00 |          0 |     0.4412 |
+| claude            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |        154 |     0.1073 |
+| gemini            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |         58 |     0.4686 |
+| openai            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |          1 |     0.0465 |
 
 - unexpected providers: none
 
 ## Dropped rows
 
-Filter rules (mirrored from `src/ai_tells_analysis/db.py`): a row is kept only if
+Filter rules (in `src/ai_tells_analysis/db.py`): a row is kept only if
 its `provider_family` is one of the four main providers **and** it references a
 captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its
 reason(s):
 
-| source_db   |   id | provider_family   | reference_system_time   | time_guess   | captured_image_filename   | drop_reasons                              |
-|:------------|-----:|:------------------|:------------------------|:-------------|:--------------------------|:------------------------------------------|
-| dev         |    2 | local             | 2026-08-06 10:45:00     | 3:15         |                           | no image reference (not a stream capture) |
+| source_db   |   id | provider_family   | reference_system_time     | time_guess   | captured_image_filename   | drop_reasons                              |
+|:------------|-----:|:------------------|:--------------------------|:-------------|:--------------------------|:------------------------------------------|
+| dev         |    2 | local             | 2026-08-06T10:45:00+00:00 | 3:15         |                           | no image reference (not a stream capture) |
 
 ## Seam check (prod ends Aug 30; dev real data starts Sep 5)
 
@@ -47,6 +47,10 @@ reason(s):
 
 - distinct frame filenames referenced: 106,861
 - (full membership check against the zip is WS1's job; PLAN.md §2 already established all prod refs exist)
+
+## Canonical DB export
+
+- dry run: no DB written. Re-run with `--write` to export `data/ingest/canonical_inference.db`
 
 ## Verdict
 
