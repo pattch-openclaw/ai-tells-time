@@ -27,7 +27,7 @@ if str(ANALYSIS_DIR) not in sys.path:
 #: optional and not in the default chain.
 EXPERIMENTS = [
     ("reintegration", "experiments.reintegration.run"),
-    # ("data_quality", "experiments.data_quality.run"),   # not yet built
+    ("data_quality", "experiments.data_quality.run"),
 ]
 
 

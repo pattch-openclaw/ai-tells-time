@@ -8,10 +8,11 @@ the connections and row reads.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from stream_analysis import loader, paths
+from stream_analysis import loader, metrics, paths
 
 
 @pytest.fixture
@@ -22,6 +23,7 @@ def df(synthetic_dbs):
         return loader.rows(con)
     finally:
         con.close()
+
 
 
 @pytest.fixture
@@ -37,13 +39,17 @@ def sources(synthetic_dbs):
     return prod, dev, both, raw
 
 
+
 # --------------------------------------------------------------------------
 # Canonical scope
+
 # --------------------------------------------------------------------------
+
 
 def test_in_canonical_scope_matches_the_export(df):
     """The pandas predicate keeps exactly what the canonical DB contains."""
     assert loader.in_canonical_scope(df).all()
+
 
 
 def test_canonical_filters_the_sources(sources):
@@ -53,6 +59,7 @@ def test_canonical_filters_the_sources(sources):
     assert kept["captured_image_filename"].notna().all()
     # 3 prod + 3 clean dev; the stray no-image row and gpt-test are dropped
     assert len(kept) == 6
+
 
 
 def test_drop_reasons_labels_each_rule(sources):
@@ -65,15 +72,19 @@ def test_drop_reasons_labels_each_rule(sources):
     assert "provider not in main four (gpt-test)" in joined
 
 
+
 def test_drop_reasons_is_empty_for_kept_rows(sources):
     _, _, both, _ = sources
     kept = loader.canonical(both)
     assert (loader.drop_reasons(kept) == "").all()
 
 
+
 # --------------------------------------------------------------------------
 # Summaries
+
 # --------------------------------------------------------------------------
+
 
 def test_provider_inventory_columns_and_order(df):
     inv = loader.provider_inventory(df)
@@ -81,6 +92,7 @@ def test_provider_inventory_columns_and_order(df):
                                  "failures", "accuracy"]
     # ordered by count desc, then name — a stable tiebreaker for equal counts
     assert inv["n"].is_monotonic_decreasing or list(inv["n"]) == sorted(inv["n"], reverse=True)
+
 
 
 def test_provider_inventory_counts_match_the_frame(df):
@@ -91,11 +103,13 @@ def test_provider_inventory_counts_match_the_frame(df):
     assert int(local["failures"]) == 0
 
 
+
 def test_provider_inventory_renders_iso_timestamps(df):
     """The report shows the stored ISO-8601 form, not a datetime repr."""
     inv = loader.provider_inventory(df)
     assert inv["first_ts"].str.startswith("2026-").all()
     assert inv["first_ts"].str.endswith("+00:00").all()
+
 
 
 def test_daily_counts_sums_to_the_dataset(df):
@@ -104,20 +118,26 @@ def test_daily_counts_sums_to_the_dataset(df):
     assert int(daily["n"].sum()) == len(df)
 
 
+
 def test_failure_counts_empty_on_clean_data(df):
     assert loader.failure_counts(df).empty
 
 
+
 # --------------------------------------------------------------------------
 # Integrity checks
+
 # --------------------------------------------------------------------------
+
 
 def test_duplicate_keys_empty_on_clean_data(df):
     assert loader.duplicate_keys(df).empty
 
 
+
 def test_duplicate_images_empty_on_clean_data(df):
     assert loader.duplicate_images(df).empty
+
 
 
 def test_duplicate_keys_detects_a_repeat():
@@ -132,6 +152,7 @@ def test_duplicate_keys_detects_a_repeat():
     assert len(dupes) == 2
 
 
+
 def test_duplicate_images_detects_a_repeat_inference():
     """The same provider inferring twice on one image is flagged."""
     frame = pd.DataFrame({
@@ -143,10 +164,12 @@ def test_duplicate_images_detects_a_repeat_inference():
     assert set(dupes["provider_family"]) == {"local"}
 
 
+
 def test_integrity_counts_clean_data(df):
     counts = loader.integrity_counts(df).iloc[0]
     assert int(counts["null_offsets"]) == 0
     assert int(counts["accuracy_mismatches"]) == 0
+
 
 
 def test_integrity_counts_detects_null_offsets():
@@ -157,6 +180,7 @@ def test_integrity_counts_detects_null_offsets():
         "is_accurate": [1, 0],
     })
     assert int(loader.integrity_counts(frame).iloc[0]["null_offsets"]) == 1
+
 
 
 def test_integrity_counts_detects_accuracy_mismatch():
@@ -170,9 +194,12 @@ def test_integrity_counts_detects_accuracy_mismatch():
     assert int(loader.integrity_counts(frame).iloc[0]["accuracy_mismatches"]) == 1
 
 
+
 # --------------------------------------------------------------------------
 # Source inspection (re-integration)
+
 # --------------------------------------------------------------------------
+
 
 def test_timestamps_without_microseconds_finds_whole_seconds(sources):
     _, _, _, raw = sources
@@ -180,6 +207,7 @@ def test_timestamps_without_microseconds_finds_whole_seconds(sources):
     assert list(found.columns) == ["source_db", "provider_family", "ts_raw"]
     # every hit is a whole-second timestamp with no fractional part
     assert found["ts_raw"].str.match(r".*T\d{2}:\d{2}:\d{2}\+").all()
+
 
 
 def test_timestamps_without_microseconds_needs_the_raw_strings():
@@ -198,9 +226,11 @@ def test_timestamps_without_microseconds_needs_the_raw_strings():
         loader.timestamps_without_microseconds(parsed)
 
 
+
 def test_seam_overlap_is_zero_for_disjoint_spans(sources):
     prod, dev, _, _ = sources
     assert loader.seam_overlap(prod, dev) == 0
+
 
 
 def test_seam_overlap_detects_an_overlapping_key():
@@ -211,17 +241,22 @@ def test_seam_overlap_detects_an_overlapping_key():
     assert loader.seam_overlap(frame, frame) == 1
 
 
+
 def test_distinct_image_refs_counts_unique_frames(df):
     assert loader.distinct_image_refs(df) == df["captured_image_filename"].nunique()
 
 
+
 # --------------------------------------------------------------------------
 # Gaps
+
 # --------------------------------------------------------------------------
+
 
 def test_gaps_empty_above_the_default_threshold(df):
     """The synthetic corpus has no outage longer than 90 minutes."""
     assert loader.gaps(df).empty
+
 
 
 def test_gaps_finds_intervals_at_a_tiny_threshold(df):
@@ -230,6 +265,7 @@ def test_gaps_finds_intervals_at_a_tiny_threshold(df):
     assert (gaps["gap_minutes"] > 0.5).all()
     assert set(gaps.columns) == {"provider_family", "gap_start", "gap_end",
                                  "gap_minutes"}
+
 
 
 def test_gaps_are_per_provider_and_ordered(df):
@@ -276,3 +312,207 @@ def test_sql_and_pandas_drop_reasons_agree(sources):
     assert len(sql_rows) == (~loader.in_canonical_scope(both)).sum()
     for sql_row, pandas_reason in zip(sql_rows, pandas_reasons):
         assert sql_row["drop_reasons"] == pandas_reason
+
+
+# --------------------------------------------------------------------------
+# Error metrics, coverage, and image references (data-quality workstream)
+# --------------------------------------------------------------------------
+# Row-level derivations
+
+# --------------------------------------------------------------------------
+
+
+def test_with_signed_error_adds_column(df):
+    out = metrics.with_signed_error(df)
+    assert "signed_error" in out.columns
+    # synthetic row (see conftest): reference 15:03, parsed 14:54 → -9 min
+    row = out[out["time_guess"] == "2:54"].iloc[0]
+    assert row["signed_error"] == pytest.approx(-9.0)
+
+
+
+def test_circular_signed_error_wraps_at_12_hours():
+    """The shared metric wraps on the 720-min clock face (PLAN.md §2)."""
+    ref = pd.Series(pd.to_datetime(["2026-08-07 12:00:00+00:00",
+                                    "2026-08-07 12:00:00+00:00"]))
+    # -2 min stays -2; +718 min raw wraps to -2 (the other side of the face).
+    parsed = pd.Series(pd.to_datetime(["2026-08-07 11:58:00+00:00",
+                                       "2026-08-07 23:58:00+00:00"]))
+    err = metrics.circular_signed_error_minutes(parsed, ref)
+    assert err.iloc[0] == pytest.approx(-2.0)
+    assert err.iloc[1] == pytest.approx(-2.0)
+
+
+
+def test_successes_and_failures_partition(df):
+    ok, bad = metrics.successes(df), metrics.failures(df)
+    assert len(ok) + len(bad) == len(df)
+    assert (ok["inference_failure"] == 0).all()
+    assert (bad["inference_failure"] == 1).all()
+
+
+
+# --------------------------------------------------------------------------
+# Coverage / cadence
+
+# --------------------------------------------------------------------------
+
+
+def test_daily_pivot_shape_and_fill(df):
+    pivot = loader.daily_pivot(loader.daily_counts(df), ["local", "gemini", "openai", "claude"])
+    assert list(pivot.columns) == ["local", "gemini", "openai", "claude"]
+    assert (pivot >= 0).all().all()
+    assert pivot.values.sum() == len(df)
+
+
+
+def test_short_days_splits_large_gap_vs_near_full():
+    # Two days below cadence: one badly short (large gap), one barely (near-full).
+    idx = pd.to_datetime(["2026-08-10", "2026-08-11"])
+    pivot = pd.DataFrame(
+        {"local": [1440, 1435], "gemini": [100, 288], "openai": [288, 288], "claude": [288, 288]},
+        index=idx)
+    expected = {"local": 1440, "gemini": 288, "openai": 288, "claude": 288}
+    large, near_full = loader.short_days(pivot, expected)
+    assert list(large.index) == [idx[0]]      # gemini at 100/288 is a large gap
+    assert list(near_full.index) == [idx[1]]  # local missing 5 rows is near-full
+
+
+
+def test_worst_miss_identifies_provider_and_day():
+    idx = pd.to_datetime(["2026-08-11"])
+    near_full = pd.DataFrame({"local": [1435], "gemini": [288], "openai": [288], "claude": [288]},
+                             index=idx)
+    expected = {"local": 1440, "gemini": 288, "openai": 288, "claude": 288}
+    rows, provider, day = loader.worst_miss(near_full, expected)
+    assert (rows, provider, day) == (5, "local", "2026-08-11")
+    assert loader.worst_miss(near_full.iloc[0:0], expected) is None
+
+
+
+# --------------------------------------------------------------------------
+# Gaps
+
+# --------------------------------------------------------------------------
+
+
+def test_collapse_gaps_merges_providers_of_one_outage():
+    # Four providers, same outage window, slightly different start/end times.
+    gaps = pd.DataFrame({
+        "provider_family": ["local", "gemini", "openai", "claude"],
+        "gap_start": pd.to_datetime([
+            "2026-08-30 18:49:00+00:00", "2026-08-30 18:48:00+00:00",
+            "2026-08-30 18:48:00+00:00", "2026-08-30 18:48:00+00:00"]),
+        "gap_end": pd.to_datetime([
+            "2026-09-05 17:10:05+00:00", "2026-09-05 17:10:05+00:00",
+            "2026-09-05 17:10:05+00:00", "2026-09-05 17:10:05+00:00"]),
+        "gap_minutes": [8541.0, 8542.0, 8542.0, 8542.0],
+    })
+    out = loader.collapse_gaps(gaps)
+    assert len(out) == 1
+    assert int(out.iloc[0]["providers"]) == 4
+    assert out.iloc[0]["minutes"] == pytest.approx(8542.0)
+
+
+
+def test_collapse_gaps_empty_input():
+    out = loader.collapse_gaps(pd.DataFrame(columns=["provider_family", "gap_start",
+                                                   "gap_end", "gap_minutes"]))
+    assert out.empty
+    assert list(out.columns) == ["start", "end", "minutes", "providers"]
+
+
+
+# --------------------------------------------------------------------------
+# Per-provider summaries
+
+# --------------------------------------------------------------------------
+
+
+def test_provider_summary_counts_and_accuracy(df):
+    summary = metrics.provider_summary(df)
+    assert set(summary.index) == {"local", "gemini", "openai", "claude"}
+    # local has one inaccurate synthetic row (offset 11 > 5), the rest accurate
+    assert summary.loc["local", "accuracy"] == pytest.approx(2 / 3)
+    for prov in ("gemini", "openai", "claude"):
+        assert summary.loc[prov, "accuracy"] == pytest.approx(1.0)
+    assert int(summary.loc["local", "n"]) == 3
+
+
+
+def test_error_stats_by_provider_columns(df):
+    stats = metrics.error_stats_by_provider(df)
+    for col in ("n", "mean_abs", "median_abs", "p90_abs",
+                "within_1min", "within_2min", "within_5min"):
+        assert col in stats.columns
+    assert stats["n"].sum() == len(metrics.successes(df))
+
+
+
+# --------------------------------------------------------------------------
+# Image references
+
+# --------------------------------------------------------------------------
+
+
+def test_referenced_frames(df):
+    refs = loader.referenced_frames(df)
+    assert refs  # synthetic rows all have image refs
+    assert all(isinstance(r, str) for r in refs)
+
+
+
+def test_archive_membership():
+    referenced = {"a.png", "b.png", "c.png"}
+    archived = {"b.png", "c.png", "d.png"}
+    m = loader.archive_membership(referenced, archived)
+    assert m["missing"] == {"a.png"}
+    assert m["unreferenced"] == {"d.png"}
+
+
+
+# --------------------------------------------------------------------------
+# Degenerate-frame screen
+
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fstats():
+    return pd.DataFrame({
+        "frame": ["ok1.png", "ok2.png", "white.png", "black.png", "flat.png"],
+        "mean": [100.0, 105.0, 250.0, 5.0, 100.0],
+        "std": [45.0, 48.0, 1.0, 2.0, 3.0],
+        "frac_white": [0.0, 0.0, 0.99, 0.0, 0.0],
+        "frac_black": [0.0, 0.0, 0.0, 0.99, 0.0],
+    })
+
+
+
+def test_degenerate_frames_flags(fstats):
+    deg = loader.degenerate_frames(fstats)
+    assert set(deg["frame"]) == {"white.png", "black.png", "flat.png"}
+
+
+
+def test_degenerate_frames_custom_thresholds(fstats):
+    # A very loose threshold flags nothing.
+    loose = {"std_lt": 0.0, "frac_extreme_gt": 1.1, "mean_lt": -1.0, "mean_gt": 300.0}
+    assert loader.degenerate_frames(fstats, loose).empty
+
+
+
+def test_invalid_rows_joins_to_dataset(df, fstats):
+    # Point one dataset row at a degenerate frame and check it is invalidated.
+    df2 = df.copy()
+    df2.loc[df2.index[0], "captured_image_filename"] = "white.png"
+    invalid = loader.invalid_rows(df2, fstats)
+    assert len(invalid) == 1
+    assert invalid.iloc[0]["captured_image_filename"] == "white.png"
+
+
+
+def test_invalid_rows_empty_when_no_degenerate(df):
+    clean = pd.DataFrame({"frame": ["x.png"], "mean": [100.0], "std": [45.0],
+                          "frac_white": [0.0], "frac_black": [0.0]})
+    assert loader.invalid_rows(df, clean).empty
