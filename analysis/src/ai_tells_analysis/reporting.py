@@ -50,6 +50,11 @@ __all__ = ["Report"]
 _MD_EXTENSIONS = ("gfm",)
 
 
+def _esc(text: str) -> str:
+    """Escape pipe characters so free text cannot break a pipe table."""
+    return text.replace("|", "\\|")
+
+
 def _fmt_stat(value: Any) -> str:
     """Deterministic string form for a statistics-table value."""
     if value is None:
@@ -58,7 +63,7 @@ def _fmt_stat(value: Any) -> str:
         return "yes" if value else "no"
     if isinstance(value, int):
         return f"{value:,}"
-    return str(value)
+    return _esc(str(value))
 
 
 class Report:
@@ -97,7 +102,7 @@ class Report:
         """A two-column label/value table from a statistics mapping."""
         from tabulate import tabulate
 
-        rows = [(label, _fmt_stat(value)) for label, value in values.items()]
+        rows = [(_esc(label), _fmt_stat(value)) for label, value in values.items()]
         # "github" pipe format: a real GFM table mdformat can parse and
         # normalize (tabulate's default plain format renders as setext-style
         # text, which mdformat would mangle into a horizontal rule).
@@ -110,7 +115,13 @@ class Report:
         if frame.empty:
             self._blocks.append("- none")
             return self
-        self._blocks.append(frame.to_markdown(index=False))
+        # Escape pipes in string cells first (to_markdown does not), then
+        # render; mdformat normalizes the result.
+        safe = frame.copy()
+        for col in safe.columns:
+            if safe[col].dtype == object:
+                safe[col] = safe[col].map(lambda v: _esc(str(v)) if isinstance(v, str) else v)
+        self._blocks.append(safe.to_markdown(index=False))
         return self
 
     def figure(self, path: str | Path, caption: str = "") -> "Report":
