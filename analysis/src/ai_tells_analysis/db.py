@@ -20,13 +20,11 @@ by ``analysis/ingest.py``. The canonical export lands beside them in
 from __future__ import annotations
 
 import sqlite3
-import sys
 from pathlib import Path
 
 import duckdb
 
 ANALYSIS_DIR = Path(__file__).resolve().parents[2]
-REPO_ROOT = ANALYSIS_DIR.parent
 INGEST_DIR = ANALYSIS_DIR / "data" / "ingest"
 REPORTS_DIR = ANALYSIS_DIR / "reports"
 
@@ -139,12 +137,11 @@ def export_canonical_db(dest: Path = CANONICAL_DB, *, write: bool = False) -> Pa
         _source_rows().close()
         return dest
 
-    # Import here so the analysis library stays importable without the repo's
-    # runtime dependencies on sys.path (src.database imports only stdlib, but
-    # keeping the dependency local makes the one-off nature explicit).
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
-    from src.database import Database  # noqa: PLC0415
+    # Imported lazily: the export is a one-off, and this keeps the analysis
+    # library importable even where the repo root isn't installed (the editable
+    # installs of analysis/ and the repo root make `src.database` resolvable
+    # without any sys.path manipulation).
+    from src.database import Database
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():

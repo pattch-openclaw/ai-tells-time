@@ -39,10 +39,14 @@ Rules:
 ```bash
 # one-time setup
 uv venv analysis/.venv --python 3.12
-uv pip install --python analysis/.venv/bin/python -r analysis/requirements.txt
+uv pip install --python analysis/.venv/bin/python -e analysis/ -e .
 
 # ingest the backup (after placing files in data/backup/)
 analysis/.venv/bin/python analysis/ingest.py
+
+# one-off: re-integrate and export the canonical DB (dry run by default;
+# --write performs the export to data/ingest/canonical_inference.db)
+cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run --write
 
 # run a workstream experiment (from the analysis/ directory)
 cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run
@@ -50,6 +54,11 @@ cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run
 # or run everything in order, fail-fast (PLAN.md §5)
 analysis/.venv/bin/python analysis/run_all.py
 ```
+
+The two editable installs (`-e analysis/` and `-e .`) put `ai_tells_analysis`
+and the repo's `src` package on the venv's path, so experiment scripts import
+them normally — no `sys.path` manipulation anywhere. `analysis/requirements.txt`
+is kept for reference; the dependencies are declared in `analysis/pyproject.toml`.
 
 Generated reports and charts land in `analysis/reports/` and are committed.
 Matplotlib's config dir is redirected to `analysis/.mplconfig/` (git-ignored)

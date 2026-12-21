@@ -18,7 +18,10 @@ import time
 from pathlib import Path
 
 ANALYSIS_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(ANALYSIS_DIR / "src"))
+# Ensure the analysis/ directory itself is importable so `-m experiments...`
+# resolves; ai_tells_analysis comes from the editable install (analysis/pyproject.toml).
+if str(ANALYSIS_DIR) not in sys.path:
+    sys.path.insert(0, str(ANALYSIS_DIR))
 
 #: Execution order (PLAN.md §5). WS6 is optional and not in the default chain.
 EXPERIMENTS = [

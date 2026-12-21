@@ -116,7 +116,8 @@ Data facts established during ingestion:
   structure; committed to the repo so results are shareable without running anything).
 - A final `analysis/reports/SUMMARY.md` aggregates findings.
 - All analysis is reproducible from `analysis/data/ingest/` via the experiment scripts
-  under `analysis/experiments/` (see §4.1); dependencies pinned in `analysis/requirements.txt`.
+  under `analysis/experiments/` (see §4.1); dependencies declared in `analysis/pyproject.toml`
+  and installed as an editable package (`uv pip install -e analysis/ -e .`).
 
 ## 4. Tooling & layout
 
@@ -125,7 +126,7 @@ analysis/
   PLAN.md            <- this file
   README.md          <- data-store rules
   ingest.py          <- backup -> validated working copies + manifest
-  requirements.txt   <- gdown, pandas, duckdb, matplotlib
+  pyproject.toml     <- package metadata + dependencies (editable install)
   .venv/             <- uv-managed Python 3.12 env (git-ignored)
   data/              <- git-ignored (backup/, ingest/, images/)
   src/ai_tells_analysis/   <- shared library package (§4.1)

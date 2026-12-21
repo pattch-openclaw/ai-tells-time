@@ -18,12 +18,9 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from ai_tells_analysis import db  # noqa: E402
+from ai_tells_analysis import db
 
 
 def main(argv: list[str] | None = None) -> int:
