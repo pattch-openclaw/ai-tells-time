@@ -1,4 +1,4 @@
-# WS0 notes — re-integration
+# Re-integration notes
 
 Findings recorded as the work happens (the "markdown cells" of the script layout).
 
@@ -19,11 +19,11 @@ Facts verified directly against `data/ingest/` before writing any experiment cod
   `is_accurate` agrees with `ABS(guessed_offset_minutes) <= 5` in every row.
 - Failure rows: claude 154, gemini 58, openai 1, local 0. Claude's failures are
   dominated by guesses clustered around 20:27–20:42 (a parsing/quota artifact worth
-  a look in WS4); gemini's are mostly the literal string "Error". Failures are not
+  a look in the failure-taxonomy workstream); gemini's are mostly the literal string "Error". Failures are not
   concentrated at particular reference hours.
 - Image archive: 110,839 PNGs under `ai-tells-time-output/` inside the zip (plus
   `__MACOSX` junk entries). All 106,861 distinct referenced frames exist in the
-  zip — zero missing. Full membership re-check belongs to WS1.
+  zip — zero missing. Full membership re-check belongs to the data-quality workstream.
 
 ## Decisions baked into the loader (`src/ai_tells_analysis/db.py`)
 
@@ -34,7 +34,7 @@ Facts verified directly against `data/ingest/` before writing any experiment cod
 
 ## Revision (2026-12-21, after review)
 
-- WS0 report now lists every dropped row with its explicit `drop_reasons`
+- The report now lists every dropped row with its explicit `drop_reasons`
   (provider-not-in-main-four / no-image-reference), plus a prose statement of the
   two filter rules mirrored from `db.py`. Previously the table showed only a
   boolean `no_image` flag and the reason had to be inferred; a row failing both

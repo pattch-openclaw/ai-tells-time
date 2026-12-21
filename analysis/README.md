@@ -24,7 +24,7 @@ optional end-stage rendering step.
 Rules:
 - `data/backup/` is the untouched backup — analysis scripts only ever read from `data/ingest/`.
 - **Analysis scope (revised 2026-12-15): `prod_inference.db` + `dev_inference.db`,
-  re-integrated via WS0 (see PLAN.md).** After the Aug 30 outage the script was
+  re-integrated — see `analysis/PLAN.md`, "Data re-integration".** After the Aug 30 outage the script was
   restarted writing to the dev DB in error, so dev holds real stream data for
   Sep 5 – Oct 26. Only the four main providers (local/gemini/openai/claude) are
   integrated; test providers are excluded.
@@ -50,10 +50,10 @@ uv run python analysis/ingest.py
 
 # one-off: re-integrate and export the canonical DB (dry run by default;
 # --write performs the export to analysis/data/ingest/canonical_inference.db)
-uv run python -m experiments.ws0_reintegration.run --write   # from analysis/
+uv run python -m experiments.reintegration.run --write   # from analysis/
 
 # run a workstream experiment (from the analysis/ directory)
-uv run python -m experiments.ws0_reintegration.run
+uv run python -m experiments.reintegration.run
 
 # or run everything in order, fail-fast (PLAN.md §5), from the repo root
 uv run python analysis/run_all.py

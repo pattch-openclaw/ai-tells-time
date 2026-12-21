@@ -27,7 +27,7 @@ INGEST_DIR = ANALYSIS_DIR / "data" / "ingest"
 IMAGES_DIR = ANALYSIS_DIR / "data" / "images"
 
 # Analysis scope (revised 2026-12-15): prod_inference.db AND dev_inference.db,
-# re-integrated via WS0 (see PLAN.md). After the Aug 30 outage the script was
+# re-integrated (see analysis/PLAN.md). After the Aug 30 outage the script was
 # restarted writing to the dev DB in error, so dev holds Sep 5 - Oct 26 real
 # stream data (~117k rows) plus one stray test row. Only the four main providers
 # (local/gemini/openai/claude) are integrated; test providers are excluded.
@@ -35,7 +35,7 @@ IMAGES_DIR = ANALYSIS_DIR / "data" / "images"
 # outage Aug 6-7 2026 and full stream outage Aug 30 - Sep 5 2026.
 SCOPE_NOTE = (
     "Analysis scope (revised 2026-12-15): prod_inference.db + dev_inference.db, "
-    "re-integrated via WS0 into one dataset restricted to the four main providers "
+    "re-integrated into one dataset restricted to the four main providers "
     "(local/gemini/openai/claude); no test providers. After the Aug 30 outage the "
     "script was restarted writing to the dev DB in error, so dev holds Sep 5 - "
     "Oct 26 real stream data. Known gaps are real: ~35 h recording outage Aug 6-7 "

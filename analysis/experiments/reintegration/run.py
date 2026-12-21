@@ -1,16 +1,16 @@
-"""WS0 — Data re-integration (PLAN.md §3).
+"""Data re-integration (analysis/PLAN.md §3, workstream "re-integration").
 
-The real deliverable of WS0 is a **clean canonical DB** that every later
+The real deliverable is a **clean canonical DB** that every later
 workstream reads, so no experiment ever re-integrates: this script unions
 prod_inference.db + dev_inference.db, runs the manual-inspection checklist,
-writes analysis/reports/00_reintegration.md, and (with --write) exports the
+writes analysis/reports/reintegration.md, and (with --write) exports the
 re-integrated dataset to analysis/data/ingest/canonical_inference.db via the
 repo's existing src.database.Database abstraction.
 
 Without --write this is a dry run: the report is generated exactly as usual,
 but nothing is written to the canonical DB location.
 
-Run:  uv run python -m experiments.ws0_reintegration.run [--write]
+Run:  uv run python -m experiments.reintegration.run [--write]
       (from the analysis/ directory)
 """
 
@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     con = db.connect()
-    lines: list[str] = ["# WS0 — Re-integration inspection log", ""]
+    lines: list[str] = ["# Data re-integration — inspection log", ""]
 
     # --- row accounting -------------------------------------------------
     src = db._source_rows()
@@ -116,8 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     n_ref = con.sql(f"SELECT COUNT(DISTINCT captured_image_filename) FROM inferences").fetchall()[0][0]
     lines += ["## Image references", "",
               f"- distinct frame filenames referenced: {n_ref:,}",
-              "- (full membership check against the zip is WS1's job; PLAN.md §2 already "
-              "established all prod refs exist)", ""]
+              "- (full membership check against the zip belongs to the data-quality "
+              "workstream; PLAN.md §2 already established all prod refs exist)", ""]
 
     # --- canonical DB export ----------------------------------------------
     if args.write:
@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     lines += ["## Verdict", "",
               f"- dataset trusted: {'YES' if ok else 'NO — see findings above'}", ""]
 
-    out = db.REPORTS_DIR / "00_reintegration.md"
+    out = db.REPORTS_DIR / "reintegration.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines))
     print(f"wrote {out}")

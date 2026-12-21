@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Top-level runner: execute every workstream experiment in order, fail fast.
 
-PLAN.md §4.1: "A top-level runner executes WS0→WS5 in order and fails fast on
-the first error." Each experiment is independently runnable too:
+PLAN.md §4.1: "A top-level runner executes the workstreams in order and fails
+fast on the first error." Each experiment is independently runnable too:
 
-    uv run python -m experiments.ws0_reintegration.run
+    uv run python -m experiments.reintegration.run
 
 Usage (from anywhere):
-    uv run python analysis/run_all.py [ws0 ws1 ...]   # subset, in order given
+    uv run python analysis/run_all.py [reintegration ...]   # subset, in order given
 """
 
 from __future__ import annotations
@@ -23,10 +23,11 @@ ANALYSIS_DIR = Path(__file__).resolve().parent
 if str(ANALYSIS_DIR) not in sys.path:
     sys.path.insert(0, str(ANALYSIS_DIR))
 
-#: Execution order (PLAN.md §5). WS6 is optional and not in the default chain.
+#: Execution order (analysis/PLAN.md §5). The frame-level workstream is
+#: optional and not in the default chain.
 EXPERIMENTS = [
-    ("ws0", "experiments.ws0_reintegration.run"),
-    # ("ws1", "experiments.ws1_data_quality.run"),       # not yet built (PR 3)
+    ("reintegration", "experiments.reintegration.run"),
+    # ("data_quality", "experiments.data_quality.run"),   # not yet built
 ]
 
 

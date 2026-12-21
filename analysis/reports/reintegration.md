@@ -1,4 +1,4 @@
-# WS0 — Re-integration inspection log
+# Data re-integration — inspection log
 
 ## Row accounting
 
@@ -46,7 +46,7 @@ reason(s):
 ## Image references
 
 - distinct frame filenames referenced: 106,861
-- (full membership check against the zip is WS1's job; PLAN.md §2 already established all prod refs exist)
+- (full membership check against the zip belongs to the data-quality workstream; PLAN.md §2 already established all prod refs exist)
 
 ## Canonical DB export
 

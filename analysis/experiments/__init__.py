@@ -1,1 +1,2 @@
-# One directory per workstream (WS0–WS6); see PLAN.md §3/§4.1.
+# One directory per analysis workstream, named for the work (not a number);
+# see analysis/PLAN.md §3/§4.1.

@@ -1,6 +1,6 @@
 """Canonical dataset access for the analysis project.
 
-The re-integration (WS0) is a **one-off**: it unions the two source DBs, drops
+The re-integration is a **one-off**: it unions the two source DBs, drops
 rows outside scope, and exports a single clean SQLite database that every later
 workstream reads — no experiment ever re-integrates. This module owns both ends:
 
@@ -35,7 +35,7 @@ DEV_DB = INGEST_DIR / "dev_inference.db"
 #: workstream reads. Sits beside the other ingest DB instances.
 CANONICAL_DB = INGEST_DIR / "canonical_inference.db"
 
-#: The only providers in analysis scope (PLAN.md §1/§3 WS0).
+#: The only providers in analysis scope (analysis/PLAN.md §1/§3).
 MAIN_PROVIDERS = ("local", "gemini", "openai", "claude")
 
 #: Table name inside the exported canonical DB — matches the schema that
@@ -44,7 +44,7 @@ CANONICAL_TABLE = "inference_results"
 
 
 # --------------------------------------------------------------------------
-# One-off re-integration / export (WS0)
+# One-off re-integration / export
 # --------------------------------------------------------------------------
 
 def _source_rows() -> sqlite3.Connection:

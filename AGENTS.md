@@ -45,7 +45,7 @@ These exist; reach for them before writing anything new:
 |---|---|---|
 | SQLite connection / `inference_results` schema + indexes | `src.database.Database` (root) | hand-rolled `sqlite3.connect` + `CREATE TABLE` |
 | Canonical re-integrated dataset (read) | `ai_tells_analysis.db.connect()` → DuckDB over the canonical DB | re-unioning prod+dev per script |
-| The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by WS0 (`--write`) | re-running re-integration in every experiment |
+| The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by the re-integration export (`--write`) | re-running re-integration in every experiment |
 | Raw SQL queries | `ai_tells_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
 | Pandas slicing / derived frames | `ai_tells_analysis.data` | ad-hoc DataFrame surgery per workstream |
 | Circular signed error, ±5-min accuracy, Wilson CI | `ai_tells_analysis.metrics` | recomputing per workstream |
@@ -68,16 +68,23 @@ stray Aug 6 manual-test row is excluded by the canonical filter. Known data gaps
 
 ## Analysis conventions
 
-- **Workstreams are numbered to match execution order:** WS0 re-integration → WS1 data
-  quality → WS2 image outlier gate → WS3 leaderboard → WS4 error structure → WS5 failure
-  taxonomy → WS6 temporal → WS7 frame-level (optional). Don't renumber casually.
-- **WS2 is a gate, not an analysis step.** Outlier detection + manual approve/discard happen
-  before any analysis result is computed; no workstream runs on an unscreened corpus.
-- Each workstream lives in `analysis/experiments/wsN_<name>/` as `run.py` + `notes.md`,
+- **Never put workstream numbers (`ws0_`, `WS1`, …) in source files, module paths, or
+  code comments.** They are plan-scaffolding labels that go stale the moment the plan is
+  finalized; a directory or comment should say what the code *does* ("data re-integration",
+  "data quality"), not its slot in a sequence. Plans (`analysis/PLAN.md`) may and should
+  refer to workstreams by number *and* name; source must use names only. (Reviewed: the
+  `ws0_reintegration/` directory was renamed to `reintegration/` for exactly this reason.)
+- **Workstream execution order** (plan-level, in `analysis/PLAN.md`): re-integration →
+  data quality → image outlier gate → leaderboard → error structure → failure taxonomy →
+  temporal effects → frame-level analysis (optional). The outlier gate runs *before* any
+  analysis result is computed — no workstream runs on an unscreened corpus.
+- Each workstream lives in `analysis/experiments/<name>/` as `run.py` + `notes.md`,
   imports from `ai_tells_analysis` only (no cross-experiment imports), and is idempotent:
-  re-running regenerates its outputs deterministically from `data/ingest/`.
+  re-running regenerates its outputs deterministically from `data/ingest/`. Report files
+  under `analysis/reports/` are named for their content (`reintegration.md`,
+  `data_quality.md`), not by workstream number.
 - Reports and charts are written to `analysis/reports/` and **committed** so results are
-  shareable without running anything. Keep reports terse — state each check's result in one
+  shareable without running anything (file names describe content, not workstream numbers). Keep reports terse — state each check's result in one
   line and expand only when something is wrong (reviewed in PR #56).
 - Timestamps: UTC for storage, PST (`America/Los_Angeles`) for stream-local display.
 - `guessed_offset_minutes` is an **absolute** offset; signed error must be recomputed
