@@ -17,6 +17,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from ai_tells_analysis import db  # noqa: E402
 
 
+def _dropped_rows(con) -> "pandas.DataFrame":  # noqa: F821
+    """Rows excluded by the loader's filters, each labeled with its reason(s).
+
+    Mirrors the two filter rules in ``ai_tells_analysis.db.connect()`` so the
+    report (and the runner's console summary) explains every exclusion.
+    """
+    main_list = ", ".join(f"'{p}'" for p in db.MAIN_PROVIDERS)
+    return con.sql(f"""
+        SELECT source_db, id, provider_family, reference_system_time, time_guess,
+               captured_image_filename,
+               concat_ws('; ',
+                   CASE WHEN provider_family NOT IN ({main_list})
+                        THEN 'provider not in main four (' || provider_family || ')'
+                        END,
+                   CASE WHEN captured_image_filename IS NULL
+                        THEN 'no image reference (not a stream capture)'
+                        END
+               ) AS drop_reasons
+        FROM (
+            SELECT *, 'prod' AS source_db FROM sqlite_scan('{db.PROD_DB}', 'inference_results')
+            UNION ALL
+            SELECT *, 'dev' AS source_db FROM sqlite_scan('{db.DEV_DB}', 'inference_results')
+        )
+        WHERE provider_family NOT IN ({main_list}) OR captured_image_filename IS NULL
+        ORDER BY reference_system_time
+    """).df()
+
+
 def main() -> int:
     con = db.connect()
     lines: list[str] = ["# WS0 — Re-integration inspection log", ""]
@@ -56,28 +84,7 @@ def main() -> int:
     lines.append("")
 
     # --- dropped rows detail --------------------------------------------
-    # Mirror the loader's two filter rules (db.py) and label each dropped row
-    # with the rule(s) that removed it, so the report explains every exclusion.
-    main_list = ", ".join(f"'{p}'" for p in db.MAIN_PROVIDERS)
-    dropped = con.sql(f"""
-        SELECT source_db, id, provider_family, reference_system_time, time_guess,
-               captured_image_filename,
-               concat_ws('; ',
-                   CASE WHEN provider_family NOT IN ({main_list})
-                        THEN 'provider not in main four (' || provider_family || ')'
-                        END,
-                   CASE WHEN captured_image_filename IS NULL
-                        THEN 'no image reference (not a stream capture)'
-                        END
-               ) AS drop_reasons
-        FROM (
-            SELECT *, 'prod' AS source_db FROM sqlite_scan('{db.PROD_DB}', 'inference_results')
-            UNION ALL
-            SELECT *, 'dev' AS source_db FROM sqlite_scan('{db.DEV_DB}', 'inference_results')
-        )
-        WHERE provider_family NOT IN ({main_list}) OR captured_image_filename IS NULL
-        ORDER BY reference_system_time
-    """).df()
+    dropped = _dropped_rows(con)
     lines += ["## Dropped rows",
               "",
               "Filter rules (mirrored from `src/ai_tells_analysis/db.py`): a row is kept only if",
@@ -133,7 +140,19 @@ def main() -> int:
     out.write_text("\n".join(lines))
     print(f"wrote {out}")
     print(f"kept {kept:,} rows; dropped {total_prod + total_dev - kept:,}")
+    _print_drop_summary(dropped)
     return 0 if ok else 1
+
+
+def _print_drop_summary(dropped: "pandas.DataFrame") -> None:  # noqa: F821
+    """Console summary of dropped rows and reasons (used by run_all.py too)."""
+    if dropped.empty:
+        print("dropped rows: none — every raw row passed both filters")
+        return
+    print(f"dropped rows ({len(dropped)}):")
+    for _, r in dropped.iterrows():
+        print(f"  - [{r['source_db']} id={r['id']}] {r['provider_family']} "
+              f"@ {r['reference_system_time']} guess={r['time_guess']!r}: {r['drop_reasons']}")
 
 
 if __name__ == "__main__":

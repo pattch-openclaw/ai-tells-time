@@ -56,8 +56,36 @@ def main(argv: list[str]) -> int:
             print(f"!!! {name} exited {rc} — aborting (fail fast)", file=sys.stderr)
             return rc
         print(f"=== {name} ok ({dt:.1f}s) ===", flush=True)
+
+    _print_data_summary()
     print("\nall experiments completed")
     return 0
+
+
+def _print_data_summary() -> None:
+    """Top-level data summary: what the canonical dataset kept and dropped, and why.
+
+    Reuses WS0's drop-reason logic so the console output and the committed
+    report can never drift apart.
+    """
+    from ai_tells_analysis import db
+
+    con = db.connect()
+    kept = con.sql(f"SELECT COUNT(*) FROM {db.CANONICAL_TABLE}").fetchall()[0][0]
+    raw = sum(
+        con.sql(f"SELECT COUNT(*) FROM sqlite_scan('{p}', 'inference_results')").fetchall()[0][0]
+        for p in (db.PROD_DB, db.DEV_DB)
+    )
+
+    import runpy
+    ws0 = runpy.run_module("experiments.ws0_reintegration.run", run_name="__not_main__")
+    dropped = ws0["_dropped_rows"](con)
+
+    print(f"\n=== data summary ===")
+    print(f"canonical dataset: {kept:,} rows kept of {raw:,} raw "
+          f"({raw - kept:,} dropped)")
+    ws0["_print_drop_summary"](dropped)
+    print("full detail: analysis/reports/00_reintegration.md")
 
 
 if __name__ == "__main__":
