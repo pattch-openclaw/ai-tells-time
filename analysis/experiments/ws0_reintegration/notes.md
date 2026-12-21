@@ -19,7 +19,7 @@ Facts verified directly against `data/ingest/` before writing any experiment cod
   `is_accurate` agrees with `ABS(guessed_offset_minutes) <= 5` in every row.
 - Failure rows: claude 154, gemini 58, openai 1, local 0. Claude's failures are
   dominated by guesses clustered around 20:27–20:42 (a parsing/quota artifact worth
-  a look in WS4); gemini's are mostly the literal string "Error". Failures are not
+  a look in WS5, failure taxonomy); gemini's are mostly the literal string "Error". Failures are not
   concentrated at particular reference hours.
 - Image archive: 110,839 PNGs under `ai-tells-time-output/` inside the zip (plus
   `__MACOSX` junk entries). All 106,861 distinct referenced frames exist in the

@@ -3,8 +3,12 @@
 **Status:** Plan of record (2026-12-15; revised same day — scope expanded after
 discovering the dev DB holds real stream data recorded in error after the Aug 30
 outage; see WS0. Revised 2026-12-21 — §4.1 adds the analysis structure decision:
-scripts + shared library instead of notebooks). Stream complete; this effort analyzes
-the collected inference data retrospectively.
+scripts + shared library instead of notebooks. Revised 2026-12-22 — added WS2 (image
+outlier detection & invalidation) as a gate immediately after WS1, and renumbered the
+workstreams so the sequence matches the execution order: WS0 re-integration → WS1 data
+quality → **WS2 outlier gate** → WS3 leaderboard → WS4 error structure → WS5 failure
+taxonomy → WS6 temporal → WS7 frame-level (optional)). Stream complete; this effort
+analyzes the collected inference data retrospectively.
 
 ## 1. Scope
 
@@ -86,40 +90,8 @@ Data facts established during ingestion:
   regression guard in WS1, not a cleanup step. Thresholds live in WS1's run.py.
 - Deliverable: `analysis/reports/01_data_quality.md` + gap table.
 
-### WS2 — Model leaderboard
-- Per provider (and per provider × time bucket, since models were swapped undetectably):
-  n, accuracy (±5 min) with Wilson confidence intervals, mean/median absolute offset,
-  within-1-min / within-2-min rates.
-- Deliverable: `analysis/reports/02_leaderboard.md` + charts.
-
-### WS3 — Error structure
-- Circular signed-error histograms per provider (clock-face polar plot + linear unwrap).
-- Attractor analysis: do models cluster on stereotyped times (10:10, 12:00, :30, …)?
-- Offset autocorrelation: do consecutive guesses share the same error (systematic
-  misreading vs random noise)?
-- Deliverable: `analysis/reports/03_error_structure.md`.
-
-### WS4 — Failure & guess-text taxonomy
-- All `inference_failure` rows in the prod window: what did the raw `time_guess` contain?
-- Text mining of `time_guess` across all rows: format compliance, refusals, verbose
-  answers, repeated identical guesses.
-- Deliverable: `analysis/reports/04_failure_taxonomy.md`.
-
-### WS5 — Temporal effects
-- Accuracy/offset by hour-of-day in **PST** (stream-local time; glare/lighting hypothesis),
-  day-of-week, and **full-run drift**: weekly rolling accuracy across the entire
-  re-integrated span (Aug 7 → Oct 26) — do the models degrade, improve, or hold over
-  the ~12-week run? The Aug 30 – Sep 5 outage gap sits mid-timeline.
-- Deliverable: `analysis/reports/05_temporal.md`.
-
-### WS6 — Frame-level analysis (optional, depends on WS3/WS4 findings)
-- Selectively extract frames for interesting rows only (e.g., all failures, worst offsets,
-  attractor hits) from the zip without full unpacking.
-- Characterize conditions (glare, angle, hand position) behind systematic errors.
-- Deliverable: `analysis/reports/06_frames.md` + extracted-frame gallery (git-ignored).
-
-### WS7 — Image outlier detection & invalidation (added 2026-12-22; resequenced
-2026-12-22 to run immediately after WS1, before any analysis workstream)
+### WS2 — Image outlier detection & invalidation (added 2026-12-22; numbered WS2
+so the sequence name matches the execution order — it runs immediately after WS1)
 
 **Goal:** find frames that are significantly out of distribution relative to the rest of
 the corpus — any class of anomaly, not just the degenerate-brightness case WS1's validity
@@ -128,7 +100,7 @@ reading and should invalidate the affected rows. WS1's screen is a structural re
 guard with loose thresholds; this workstream is the statistical hunt.
 
 **Position in the pipeline: a gate, not an analysis workstream.** Outlier detection,
-manual inspection, and approve/discard decisions happen **before** WS2–WS6 run, so no
+manual inspection, and approve/discard decisions happen **before** WS3–WS7 run, so no
 analysis result is ever computed on a corpus that hasn't been screened. The output of this
 workstream is a *validated dataset*, consumed by everything downstream.
 
@@ -173,7 +145,7 @@ machinery rather than standing alone.
 - **Synthetic anomaly injection:** corrupt held-out frames in known ways (whiteout, blackframe,
   blur, occlusion patch, JPEG-crush, shift) and measure each detector's recall/precision —
   calibrates thresholds objectively instead of by eyeballing.
-- **Human-in-the-loop top-k:** inspect the top 50–100 flags per detector via WS6's
+- **Human-in-the-loop top-k:** inspect the top 50–100 flags per detector via WS7's
   selective-extraction machinery; use as a small validation set.
 - **Cross-method consensus:** an outlier only one detector flags is unconfirmed; outliers
   flagged by *independent* methods (A and B, plus WS1's screen) are the ones worth acting on.
@@ -181,23 +153,55 @@ machinery rather than standing alone.
   signed error across providers? If not, they're benign variation. (WS1 already established
   brightness quintiles do *not* correlate with accuracy, so this is a real test.)
 
-**Gating:** runs **before WS2–WS6** (no analysis on an unscreened corpus) and before any
+**Gating:** runs **before WS3–WS7** (no analysis on an unscreened corpus) and before any
 task-specific model training (STATUS.md goal #2). Depends on WS1's validity screen existing
 (it provides the baseline feature extractor and the cache pattern).
 
 **Approve/discard workflow (the point of the gate):**
 1. Detectors A and B produce a ranked candidate list with scores.
-2. Candidates are extracted (WS6's selective-extraction machinery) and **manually inspected**.
+2. Candidates are extracted (WS7's selective-extraction machinery) and **manually inspected**.
 3. Each candidate is **approved** (genuine anomaly → row invalidated, frame excluded from
    the validated dataset) or **discarded** (benign variation → row kept). Decisions are
    recorded with rationale in the report — this is a human-in-the-loop step, not automatic.
-4. The validated dataset (canonical rows minus invalidated ones) is what WS2–WS6 and any
+4. The validated dataset (canonical rows minus invalidated ones) is what WS3–WS7 and any
    training pipeline consume; the outlier list and decision log travel with it.
 
-- Deliverable: `analysis/reports/07_image_outliers.md` (candidate list, scores, inspection
+- Deliverable: `analysis/reports/02_image_outliers.md` (candidate list, scores, inspection
   decisions + rationale) + flagged-frame gallery (git-ignored) + a machine-readable validated
   dataset manifest (`analysis/data/validated_manifest.json`, git-ignored) listing invalidated
   rows and the approved-outlier frames, consumed by downstream workstreams.
+
+### WS3 — Model leaderboard
+- Per provider (and per provider × time bucket, since models were swapped undetectably):
+  n, accuracy (±5 min) with Wilson confidence intervals, mean/median absolute offset,
+  within-1-min / within-2-min rates.
+- Deliverable: `analysis/reports/03_leaderboard.md` + charts.
+
+### WS4 — Error structure
+- Circular signed-error histograms per provider (clock-face polar plot + linear unwrap).
+- Attractor analysis: do models cluster on stereotyped times (10:10, 12:00, :30, …)?
+- Offset autocorrelation: do consecutive guesses share the same error (systematic
+  misreading vs random noise)?
+- Deliverable: `analysis/reports/04_error_structure.md`.
+
+### WS5 — Failure & guess-text taxonomy
+- All `inference_failure` rows in the prod window: what did the raw `time_guess` contain?
+- Text mining of `time_guess` across all rows: format compliance, refusals, verbose
+  answers, repeated identical guesses.
+- Deliverable: `analysis/reports/05_failure_taxonomy.md`.
+
+### WS6 — Temporal effects
+- Accuracy/offset by hour-of-day in **PST** (stream-local time; glare/lighting hypothesis),
+  day-of-week, and **full-run drift**: weekly rolling accuracy across the entire
+  re-integrated span (Aug 7 → Oct 26) — do the models degrade, improve, or hold over
+  the ~12-week run? The Aug 30 – Sep 5 outage gap sits mid-timeline.
+- Deliverable: `analysis/reports/06_temporal.md`.
+
+### WS7 — Frame-level analysis (optional, depends on WS4/WS5 findings)
+- Selectively extract frames for interesting rows only (e.g., all failures, worst offsets,
+  attractor hits) from the zip without full unpacking.
+- Characterize conditions (glare, angle, hand position) behind systematic errors.
+- Deliverable: `analysis/reports/07_frames.md` + extracted-frame gallery (git-ignored).
 
 ### Reporting
 - Each workstream writes markdown + PNG charts to `analysis/reports/` (see §4.1 for the
@@ -257,7 +261,7 @@ analysis/
       run.py       # entry point: analysis/.venv/bin/python -m experiments.ws0_reintegration.run
       notes.md     # findings written as the work happens (the "markdown cells")
     ws1_data_quality/   # same shape: run.py + notes.md
-    ...                  # one directory per workstream WS0–WS6
+    ...                  # one directory per workstream WS0–WS7
   reports/         # generated output: NN_<workstream>.md + *.png, committed to the repo
 ```
 
@@ -269,7 +273,7 @@ Rules:
 - Charts are saved as PNGs into `analysis/reports/` by the plotting layer; markdown reports
   reference them by relative path. Reports and charts are **committed** so results can be
   shared by pointing at the repo — no setup required to read them.
-- A top-level runner (e.g. `analysis/run_all.py` or a Makefile target) executes WS0→WS5
+- A top-level runner (e.g. `analysis/run_all.py` or a Makefile target) executes WS0→WS6
   in order and fails fast on the first error.
 - **Notebook export is an end-stage rendering step, not an authoring format.** Once the
   experiments are stable, a small export script (jupytext or nbformat) can assemble them
@@ -279,13 +283,13 @@ Rules:
 
 ## 5. Execution order
 
-WS0 → WS1 → **WS7 (gate)** → WS2 → WS3 → WS4 → WS5 → (WS6 if warranted) → SUMMARY.
+WS0 → WS1 → **WS2 (gate)** → WS3 → WS4 → WS5 → WS6 → (WS7 if warranted) → SUMMARY.
 
 - WS0 first: every downstream workstream consumes the re-integrated dataset.
 - WS1 next: the data-quality picture and headline numbers everything after depends on.
-- **WS7 is a gate between WS1 and the analysis workstreams.** Outlier detection, manual
-  inspection, and approve/discard decisions happen *before* WS2–WS6 run, so no analysis
+- **WS2 is a gate between WS1 and the analysis workstreams.** Outlier detection, manual
+  inspection, and approve/discard decisions happen *before* WS3–WS7 run, so no analysis
   result is computed on an unscreened corpus. Its output — the validated dataset — is what
-  WS2–WS6 consume. It also gates any task-specific model training (STATUS.md goal #2).
-- WS6 (frame-level characterization) follows WS7 naturally: WS7 produces the candidate
-  outlier set and inspection decisions; WS6 extracts and characterizes the approved frames.
+  WS3–WS7 consume. It also gates any task-specific model training (STATUS.md goal #2).
+- WS7 (frame-level characterization) follows naturally: WS2 produces the candidate outlier
+  set and inspection decisions; WS7 extracts and characterizes the approved frames.

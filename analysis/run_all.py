@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Top-level runner: execute every workstream experiment in order, fail fast.
 
-PLAN.md §4.1: "A top-level runner executes WS0→WS5 in order and fails fast on
+PLAN.md §4.1: "A top-level runner executes WS0→WS6 in order and fails fast on
 the first error." Each experiment is independently runnable too:
 
     analysis/.venv/bin/python -m experiments.ws0_reintegration.run
@@ -20,14 +20,16 @@ from pathlib import Path
 ANALYSIS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ANALYSIS_DIR / "src"))
 
-#: Execution order (PLAN.md §5). WS6 is optional and not in the default chain.
+#: Execution order (PLAN.md §5). WS2 is the outlier gate; WS7 is optional and
+#: not in the default chain.
 EXPERIMENTS = [
     ("ws0", "experiments.ws0_reintegration.run"),
     ("ws1", "experiments.ws1_data_quality.run"),
-    # ("ws2", "experiments.ws2_leaderboard.run"),        # not yet built
-    # ("ws3", "experiments.ws3_error_structure.run"),    # not yet built
-    # ("ws4", "experiments.ws4_failure_taxonomy.run"),   # not yet built
-    # ("ws5", "experiments.ws5_temporal.run"),           # not yet built
+    # ("ws2", "experiments.ws2_image_outliers.run"),     # not yet built — the gate
+    # ("ws3", "experiments.ws3_leaderboard.run"),        # not yet built
+    # ("ws4", "experiments.ws4_error_structure.run"),    # not yet built
+    # ("ws5", "experiments.ws5_failure_taxonomy.run"),   # not yet built
+    # ("ws6", "experiments.ws6_temporal.run"),           # not yet built
 ]
 
 
