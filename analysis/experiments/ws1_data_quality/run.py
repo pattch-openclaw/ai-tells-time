@@ -71,7 +71,7 @@ def main() -> int:
                epoch(reference_time - prev) / 60.0 AS gap_minutes
         FROM ordered
         WHERE prev IS NOT NULL AND epoch(reference_time - prev) > 90 * 60
-        ORDER BY gap_minutes DESC
+        ORDER BY gap_minutes DESC, provider_family, gap_start
     """).df()
     lines += ["## Sub-hour+ gaps (>90 min between consecutive rows of a provider)", "",
               gaps.to_markdown(index=False) if len(gaps) else "- none", ""]
@@ -116,7 +116,7 @@ def main() -> int:
     fails = con.sql(f"""
         SELECT provider_family, COUNT(*) AS failures,
                ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 3) AS pct_of_provider
-        FROM {db.CANONICAL_TABLE} WHERE inference_failure = 1 GROUP BY 1 ORDER BY failures DESC
+        FROM {db.CANONICAL_TABLE} WHERE inference_failure = 1 GROUP BY 1 ORDER BY failures DESC, provider_family
     """).df()
     lines += ["## Failure inventory", "", fails.to_markdown(index=False), ""]
 

@@ -47,7 +47,7 @@ def main() -> int:
                MIN(reference_time) AS first_ts, MAX(reference_time) AS last_ts,
                SUM(inference_failure) AS failures,
                ROUND(AVG(is_accurate), 4) AS accuracy
-        FROM {db.CANONICAL_TABLE} GROUP BY 1 ORDER BY n DESC
+        FROM {db.CANONICAL_TABLE} GROUP BY 1 ORDER BY n DESC, provider_family
     """).df()
     lines += ["## Provider inventory (expected: exactly four main providers)", "",
               inv.to_markdown(index=False), ""]
