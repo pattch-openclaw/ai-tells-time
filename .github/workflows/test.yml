@@ -2,9 +2,8 @@ name: Test Workflows
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, dev ]
 
 jobs:
   test:
@@ -20,8 +19,16 @@ jobs:
       - name: Set up Python
         run: uv python pin 3.12
 
-      - name: Install dependencies
-        run: uv sync
+      - name: Install dependencies (all workspace members)
+        run: uv sync --all-packages
 
-      - name: Run unit tests
+      - name: Run runtime unit tests
         run: uv run pytest
+
+      - name: Run analysis library tests
+        run: |
+          if compgen -G 'analysis/tests/test_*.py' > /dev/null; then
+            uv run pytest analysis/tests -q
+          else
+            echo "No analysis tests yet (arrives with the data-layer PR) — skipping."
+          fi
