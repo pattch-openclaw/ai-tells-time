@@ -2,8 +2,9 @@
 
 **Status:** Plan of record (2026-12-15; revised same day — scope expanded after
 discovering the dev DB holds real stream data recorded in error after the Aug 30
-outage; see WS0). Stream complete; this effort analyzes the collected inference data
-retrospectively.
+outage; see WS0. Revised 2026-12-21 — §4.1 adds the analysis structure decision:
+scripts + shared library instead of notebooks). Stream complete; this effort analyzes
+the collected inference data retrospectively.
 
 ## 1. Scope
 
@@ -111,10 +112,11 @@ Data facts established during ingestion:
 - Deliverable: `analysis/reports/06_frames.md` + extracted-frame gallery (git-ignored).
 
 ### Reporting
-- Each workstream writes markdown + PNG charts to `analysis/data/reports/` (git-ignored).
+- Each workstream writes markdown + PNG charts to `analysis/reports/` (see §4.1 for the
+  structure; committed to the repo so results are shareable without running anything).
 - A final `analysis/reports/SUMMARY.md` aggregates findings.
-- All analysis is reproducible from `analysis/data/ingest/` via scripts under `analysis/`
-  (to be added per workstream); dependencies pinned in `analysis/requirements.txt`.
+- All analysis is reproducible from `analysis/data/ingest/` via the experiment scripts
+  under `analysis/experiments/` (see §4.1); dependencies pinned in `analysis/requirements.txt`.
 
 ## 4. Tooling & layout
 
@@ -125,11 +127,67 @@ analysis/
   ingest.py          <- backup -> validated working copies + manifest
   requirements.txt   <- gdown, pandas, duckdb, matplotlib
   .venv/             <- uv-managed Python 3.12 env (git-ignored)
-  data/              <- git-ignored (backup/, ingest/, images/, reports/)
+  data/              <- git-ignored (backup/, ingest/, images/)
+  src/ai_tells_analysis/   <- shared library package (§4.1)
+  experiments/       <- one directory per workstream (§4.1)
+  reports/           <- generated markdown + PNG charts, committed (§4.1)
 ```
 
 Conventions: `data/backup/` is read-only; scripts read `data/ingest/`; DuckDB queries
 SQLite directly (no conversion); PST for stream-local time display, UTC for storage.
+
+### 4.1 Analysis structure: experiments, not notebooks
+
+**Decision (2026-12-21): the working format is structured scripts + a shared library,
+not Jupyter notebooks.** Rationale, so a future session does not relitigate it:
+
+- Notebooks exist for *interactive* iteration (live kernel, inline plots, tweak-and-rerun).
+  Neither participant in this project gets that modality: the human works from executed
+  artifacts, and the agent has no persistent kernel state between turns. The one real loss
+  — visual chart iteration — is recovered by scripts saving PNGs that the agent can `read`
+  back as images, comment on, and re-run against.
+- Notebooks-as-working-format cost more than they return here: JSON to edit, outputs to
+  strip, hidden in-memory state, "did you run all cells?" reproducibility drift.
+- A script-per-experiment layout makes reproducibility *structural*: a runner executes
+  every experiment in order from `data/ingest/` and regenerates all reports.
+- Shared definitions (circular signed error, ±5-min accuracy, Wilson intervals) live in
+  one library module instead of being copy-pasted across workstreams.
+
+Layout:
+
+```
+analysis/
+  src/ai_tells_analysis/
+    __init__.py
+    db.py          # DuckDB connections, schema constants, canonical loader for the
+                   # re-integrated dataset — every experiment starts here
+    metrics.py     # shared metric definitions: circular signed error (12-hour clock
+                   # face), ±5-min accuracy flag, Wilson confidence intervals
+    plotting.py    # consistent chart styling; save-to-reports convention
+  experiments/
+    ws0_reintegration/
+      run.py       # entry point: analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+      notes.md     # findings written as the work happens (the "markdown cells")
+    ws1_data_quality/   # same shape: run.py + notes.md
+    ...                  # one directory per workstream WS0–WS6
+  reports/         # generated output: NN_<workstream>.md + *.png, committed to the repo
+```
+
+Rules:
+- Experiments import from `ai_tells_analysis` only; no cross-experiment imports.
+  Each experiment is independently runnable and idempotent (re-running regenerates its
+  outputs deterministically from `data/ingest/`).
+- Interpretation lives in each experiment's `notes.md`, next to the code that produced it.
+- Charts are saved as PNGs into `analysis/reports/` by the plotting layer; markdown reports
+  reference them by relative path. Reports and charts are **committed** so results can be
+  shared by pointing at the repo — no setup required to read them.
+- A top-level runner (e.g. `analysis/run_all.py` or a Makefile target) executes WS0→WS5
+  in order and fails fast on the first error.
+- **Notebook export is an end-stage rendering step, not an authoring format.** Once the
+  experiments are stable, a small export script (jupytext or nbformat) can assemble them
+  into a single shareable `analysis.ipynb` with reports' markdown and chart PNGs embedded.
+  If polished external-facing reports are ever wanted, Quarto over the same outputs is the
+  alternative rendering layer. Neither is built until the experiments exist.
 
 ## 5. Execution order
 

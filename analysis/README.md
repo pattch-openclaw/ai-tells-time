@@ -11,10 +11,15 @@ analysis/
                    #   dev_inference.db, prod_inference.db, images.zip
     ingest/        # validated working copies produced by ingest.py
     images/        # unzipped clock captures (optional)
-    reports/       # generated analysis output
+  src/ai_tells_analysis/  # shared library: db.py, metrics.py, plotting.py
+  experiments/     # one directory per workstream (run.py + notes.md)
+  reports/         # generated markdown + PNG charts (committed, shareable)
   ingest.py        # copy + validate backup into data/ingest/
-  ...              # analysis scripts / notebooks (added as data is inspected)
 ```
+
+The working format is **scripts + shared library, not notebooks** — see PLAN.md §4.1 for
+the full rationale and layout rules. A notebook export of the finished experiments is an
+optional end-stage rendering step.
 
 Rules:
 - `data/backup/` is the untouched backup — analysis scripts only ever read from `data/ingest/`.
@@ -38,4 +43,7 @@ uv pip install --python analysis/.venv/bin/python -r analysis/requirements.txt
 
 # ingest the backup (after placing files in data/backup/)
 analysis/.venv/bin/python analysis/ingest.py
+
+# run a workstream experiment (once experiments exist; see PLAN.md §3/§4.1)
+analysis/.venv/bin/python -m experiments.ws0_reintegration.run
 ```
