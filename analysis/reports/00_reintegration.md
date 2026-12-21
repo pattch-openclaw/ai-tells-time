@@ -1,0 +1,48 @@
+# WS0 — Re-integration inspection log
+
+## Row accounting
+
+- prod rows: 53,366
+- dev rows: 117,624
+- canonical (kept): 170,989
+- dropped: 1 (non-main providers + rows without an image reference)
+
+## Provider inventory (expected: exactly four main providers)
+
+| provider_family   |      n | first_ts                         | last_ts                          |   failures |   accuracy |
+|:------------------|-------:|:---------------------------------|:---------------------------------|-----------:|-----------:|
+| local             | 106861 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:44:00.002795+00:00 |          0 |     0.4412 |
+| openai            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |          1 |     0.0465 |
+| gemini            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |         58 |     0.4686 |
+| claude            |  21376 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |        154 |     0.1073 |
+
+- unexpected providers: none
+
+## Dropped rows
+
+| source_db   | provider_family   | reference_system_time   | time_guess   | no_image   |
+|:------------|:------------------|:------------------------|:-------------|:-----------|
+| dev         | local             | 2026-08-06 10:45:00     | 3:15         | True       |
+
+## Seam check (prod ends Aug 30; dev real data starts Sep 5)
+
+- duplicate (timestamp, provider) pairs across the two DBs: 0
+
+## Timestamp format variants (rows whose stored string lacks a fractional part)
+
+| source_db   | provider_family   | ts_raw              |
+|:------------|:------------------|:--------------------|
+| dev         | local             | 2026-08-06 10:45:00 |
+| dev         | local             | 2026-09-28 17:52:00 |
+| dev         | local             | 2026-10-06 13:02:00 |
+| dev         | local             | 2026-10-14 20:50:00 |
+| dev         | local             | 2026-10-19 23:33:00 |
+
+## Image references
+
+- distinct frame filenames referenced: 106,861
+- (full membership check against the zip is WS1's job; PLAN.md §2 already established all prod refs exist)
+
+## Verdict
+
+- dataset trusted: YES

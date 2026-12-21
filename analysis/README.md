@@ -44,6 +44,13 @@ uv pip install --python analysis/.venv/bin/python -r analysis/requirements.txt
 # ingest the backup (after placing files in data/backup/)
 analysis/.venv/bin/python analysis/ingest.py
 
-# run a workstream experiment (once experiments exist; see PLAN.md §3/§4.1)
-analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+# run a workstream experiment (from the analysis/ directory)
+cd analysis && .venv/bin/python -m experiments.ws0_reintegration.run
+
+# or run everything in order, fail-fast (PLAN.md §5)
+analysis/.venv/bin/python analysis/run_all.py
 ```
+
+Generated reports and charts land in `analysis/reports/` and are committed.
+Matplotlib's config dir is redirected to `analysis/.mplconfig/` (git-ignored)
+via `MPLCONFIGDIR` because the host's `~/.config` is not writable.
