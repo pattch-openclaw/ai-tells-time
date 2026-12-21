@@ -1,0 +1,118 @@
+"""Shared fixtures for the analysis library tests.
+
+Puts ``analysis/src`` on sys.path so ``ai_tells_analysis`` imports without an
+install step, then builds a tiny synthetic pair of source DBs (prod + dev) in a
+tmp directory so the loader and data layer can be tested without touching the
+real 170k-row dataset or the 21 GB image archive. The synthetic data mirrors
+the real schema and the canonical-filter edge cases (a stray no-image row, an
+out-of-scope provider).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+# Make ai_tells_analysis importable when pytest runs from analysis/.
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+SCHEMA = """
+CREATE TABLE inference_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference_system_time TIMESTAMP NOT NULL,
+    model_name TEXT NOT NULL,
+    provider_family TEXT NOT NULL,
+    time_guess TEXT NOT NULL,
+    inference_failure BOOLEAN NOT NULL DEFAULT 0,
+    captured_image_filename TEXT,
+    parsed_time TIMESTAMP,
+    guessed_offset_minutes INTEGER,
+    is_accurate BOOLEAN NOT NULL DEFAULT 0,
+    webcam_model TEXT,
+    clock_model TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+T0 = datetime(2026, 8, 7, 15, 0, 0, tzinfo=timezone.utc)
+
+
+def _row(ts, provider, guess, parsed=None, offset=None, accurate=False,
+         failure=False, image="clock_x.png"):
+    return (ts.isoformat(), provider, provider, guess, int(failure), image,
+            parsed.isoformat() if parsed else None, offset, int(accurate),
+            "Logitech C920", "Analog Wall Clock")
+
+
+def _make_db(path: Path, rows: list[tuple]) -> None:
+    con = sqlite3.connect(path)
+    con.execute(SCHEMA)
+    con.executemany(
+        "INSERT INTO inference_results (reference_system_time, model_name, provider_family, "
+        "time_guess, inference_failure, captured_image_filename, parsed_time, "
+        "guessed_offset_minutes, is_accurate, webcam_model, clock_model) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    con.commit()
+    con.close()
+
+
+@pytest.fixture
+def synthetic_dbs(tmp_path, monkeypatch):
+    """Point the library at a tmp ingest dir with synthetic prod/dev DBs.
+
+    Returns (ingest_dir, expected) where ``expected`` describes what the
+    canonical loader should keep.
+    """
+    from ai_tells_analysis import db as dbmod
+
+    ingest = tmp_path / "ingest"
+    ingest.mkdir()
+
+    # prod: clean rows for local + gemini
+    prod_rows = [
+        _row(T0, "local", "3:00", parsed=T0 + timedelta(minutes=1), offset=1, accurate=True),
+        _row(T0, "gemini", "3:05", parsed=T0 + timedelta(minutes=5), offset=5, accurate=True),
+        _row(T0 + timedelta(minutes=1), "local", "3:02", parsed=T0 + timedelta(minutes=2),
+             offset=2, accurate=True),
+    ]
+    # dev: a stray no-image test row, an out-of-scope provider, and clean rows
+    dev_rows = [
+        _row(T0 - timedelta(days=1), "local", "3:15", parsed=T0 - timedelta(days=1),
+             offset=30, image=None),                      # stray test row -> dropped
+        _row(T0, "gpt-test", "9:00", parsed=T0, offset=0, accurate=True),  # wrong provider -> dropped
+        _row(T0 + timedelta(minutes=2), "openai", "3:00", parsed=T0 + timedelta(minutes=3),
+             offset=3, accurate=True),
+        _row(T0 + timedelta(minutes=2), "claude", "2:50", parsed=T0 + timedelta(minutes=2),
+             offset=-2, accurate=True),                   # negative (early) error
+        # Reference 15:03, parsed 14:54 → signed error exactly -9 min (just
+        # outside the ±5 tolerance, so is_accurate must be 0 — keeps the
+        # integrity check honest). parsed is defined as ref - 9min so the
+        # asserted value and the metric's computation agree by construction.
+        _row(T0 + timedelta(minutes=3), "local", "2:54",
+             parsed=T0 + timedelta(minutes=3) - timedelta(minutes=9),
+             offset=9, accurate=False),
+    ]
+    _make_db(ingest / "prod_inference.db", prod_rows)
+    _make_db(ingest / "dev_inference.db", dev_rows)
+
+    # Redirect the library at the synthetic DBs (and tmp reports) via the
+    # override hook; restored automatically when the fixture tears down.
+    dbmod.set_paths_override(dbmod.Paths(ingest_dir=ingest,
+                                         reports_dir=tmp_path / "reports"))
+    yield_ingest, expected = ingest, {
+        "kept": 5,          # 3 prod + 2 clean dev (stray + wrong-provider dropped)
+        "dropped": 2,
+        "providers": {"local", "gemini", "openai", "claude"},
+    }
+    yield ingest, {
+        "kept": 6,          # 3 prod + 3 clean dev (stray + wrong-provider dropped)
+        "dropped": 2,
+        "providers": {"local", "gemini", "openai", "claude"},
+    }
+    dbmod.set_paths_override(None)

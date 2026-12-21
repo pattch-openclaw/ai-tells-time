@@ -67,26 +67,26 @@ def main(argv: list[str]) -> int:
 def _print_data_summary() -> None:
     """Top-level data summary: what the canonical dataset kept and dropped, and why.
 
-    Reuses WS0's drop-reason logic so the console output and the committed
-    report can never drift apart.
+    Uses the shared loader so the console output and the committed reports
+    come from the same queries and can never drift apart.
     """
-    from ai_tells_analysis import db
+    from ai_tells_analysis import loader
 
-    con = db.connect()
-    kept = con.sql(f"SELECT COUNT(*) FROM {db.CANONICAL_TABLE}").fetchall()[0][0]
-    raw = sum(
-        con.sql(f"SELECT COUNT(*) FROM sqlite_scan('{p}', 'inference_results')").fetchall()[0][0]
-        for p in (db.PROD_DB, db.DEV_DB)
-    )
-
-    import runpy
-    ws0 = runpy.run_module("experiments.ws0_reintegration.run", run_name="__not_main__")
-    dropped = ws0["_dropped_rows"](con)
+    con = loader.connect()
+    kept = len(loader.rows(con))
+    raw = int(loader.raw_counts(con)["n"].sum())
+    dropped = loader.dropped_rows(con)
 
     print(f"\n=== data summary ===")
     print(f"canonical dataset: {kept:,} rows kept of {raw:,} raw "
           f"({raw - kept:,} dropped)")
-    ws0["_print_drop_summary"](dropped)
+    if dropped.empty:
+        print("dropped rows: none — every raw row passed both filters")
+    else:
+        print(f"dropped rows ({len(dropped)}):")
+        for _, r in dropped.iterrows():
+            print(f"  - [{r['source_db']} id={r['id']}] {r['provider_family']} "
+                  f"@ {r['reference_system_time']} guess={r['time_guess']!r}: {r['drop_reasons']}")
     print("full detail: analysis/reports/00_reintegration.md")
 
 

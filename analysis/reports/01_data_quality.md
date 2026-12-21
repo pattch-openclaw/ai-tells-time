@@ -4,7 +4,7 @@
 
 - 76 days of data; 66 at full cadence (local 1440/day, externals 288/day), 10 short.
 
-Short days: 2 large-gap days (2026-08-07, 2026-09-05); 8 near-full days missing at most 315 rows (local, Oct 26).
+Short days: 2 large-gap days (2026-08-07, 2026-09-05); 8 near-full days, missing at most 315 rows (local, 2026-10-26).
 
 ## Gaps (>90 min)
 

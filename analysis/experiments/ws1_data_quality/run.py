@@ -2,7 +2,9 @@
 
 Sanity checks on the re-integrated dataset, kept deliberately terse: each check
 states its result in one line and only expands when something is actually wrong.
-Writes analysis/reports/01_data_quality.md plus charts under analysis/reports/ws1/.
+
+All data access goes through the shared library: raw SQL lives in
+``ai_tells_analysis.loader``, pandas slicing in ``ai_tells_analysis.data``.
 
 Run:  analysis/.venv/bin/python -m experiments.ws1_data_quality.run
       (from the analysis/ directory)
@@ -18,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import pandas as pd  # noqa: E402
 
-from ai_tells_analysis import db, plotting  # noqa: E402
+from ai_tells_analysis import data, db, loader, plotting  # noqa: E402
 
 BACKUP_ZIP = db.ANALYSIS_DIR / "data" / "backup" / "ai-tells-time-images.zip"
 
@@ -29,42 +31,25 @@ EXPECTED_PER_DAY = {"local": 1440, "gemini": 288, "openai": 288, "claude": 288}
 
 def main() -> int:
     plotting.apply_style()
-    con = db.connect()
+    con = loader.connect()
     lines: list[str] = ["# WS1 — Data quality report", ""]
     problems: list[str] = []
 
     # --- coverage vs expected cadence -------------------------------------
-    daily = con.sql(f"""
-        SELECT CAST(reference_time AS DATE) AS day, provider_family, COUNT(*) AS n
-        FROM {db.CANONICAL_TABLE} GROUP BY 1, 2 ORDER BY 1, 2
-    """).df()
-    pivot = daily.pivot(index="day", columns="provider_family", values="n").fillna(0).astype(int)
-    expected = pd.Series(EXPECTED_PER_DAY).reindex(pivot.columns)
-    short = pivot[(pivot.lt(expected, axis=1)).any(axis=1)]
+    pivot = data.daily_pivot(loader.daily_counts(con), list(db.MAIN_PROVIDERS))
+    large, near_full = data.short_days(pivot, EXPECTED_PER_DAY)
 
     lines += ["## Coverage", "",
-              f"- {len(pivot)} days of data; {len(pivot) - len(short)} at full cadence "
-              f"(local 1440/day, externals 288/day), {len(short)} short.", ""]
-    if len(short):
-        # Only expand when there is something to explain: split the short days
-        # into big outages vs near-full days missing a handful of rows.
-        # A day is "large-gap" if any provider fell below 70% of its expectation;
-        # otherwise it is near-full (a handful of missed minutes). Report the
-        # worst near-full day's shortfall in absolute rows (max across providers).
-        ratio = short.div(expected.reindex(short.columns), axis=1)
-        partial = short[ratio.min(axis=1).gt(0.7)]
-        outage = short.drop(partial.index, errors="ignore")
-        if len(partial):
-            # Per-provider shortfall vs its own expectation; report the largest
-            # single miss as "N rows (provider, on DATE)".
-            gap = (expected.reindex(partial.columns) - partial)
-            worst_val, (worst_day, worst_prov) = gap.max().max(), gap.stack().idxmax()
-            shortfall = f"{int(worst_val)} rows ({worst_prov}, {worst_day:%b %d})"
-        else:
-            shortfall = "0 rows"
-        lines.append(f"Short days: {len(outage)} large-gap days "
-                     f"({', '.join(str(d.date()) for d in outage.index)}); "
-                     f"{len(partial)} near-full days missing at most {shortfall}.")
+              f"- {len(pivot)} days of data; {len(pivot) - len(large) - len(near_full)} "
+              f"at full cadence (local 1440/day, externals 288/day), "
+              f"{len(large) + len(near_full)} short.", ""]
+    if len(large) + len(near_full):
+        worst = data.worst_miss(near_full, EXPECTED_PER_DAY)
+        worst_txt = (f"missing at most {worst[0]} rows ({worst[1]}, {worst[2]})"
+                     if worst else "no near-full days")
+        lines.append(f"Short days: {len(large)} large-gap days "
+                     f"({', '.join(str(d.date()) for d in large.index)}); "
+                     f"{len(near_full)} near-full days, {worst_txt}.")
         lines.append("")
 
     # rows/day chart
@@ -79,64 +64,38 @@ def main() -> int:
     plotting.save_figure(fig, "ws1/rows_per_day")
 
     # --- gaps ---------------------------------------------------------------
-    gaps = con.sql(f"""
-        WITH ordered AS (
-            SELECT provider_family, reference_time,
-                   LAG(reference_time) OVER (PARTITION BY provider_family ORDER BY reference_time) AS prev
-            FROM {db.CANONICAL_TABLE}
-        )
-        SELECT provider_family, prev AS gap_start, reference_time AS gap_end,
-               epoch(reference_time - prev) / 60.0 AS gap_minutes
-        FROM ordered
-        WHERE prev IS NOT NULL AND epoch(reference_time - prev) > 90 * 60
-        ORDER BY gap_minutes DESC, provider_family, gap_start
-    """).df()
-
-    if len(gaps):
-        # Collapse per-provider duplicates of the same outage into one line.
-        span = gaps.groupby(gaps["gap_start"].dt.date).agg(
-            start=("gap_start", "min"), end=("gap_end", "max"),
-            minutes=("gap_minutes", "max"), providers=("provider_family", "nunique"))
+    collapsed = data.collapse_gaps(loader.gaps(con))
+    if len(collapsed):
         lines += ["## Gaps (>90 min)", ""]
-        for _, r in span.iterrows():
+        for _, r in collapsed.iterrows():
+            note = " (documented stream outage)" if r["providers"] == 4 else ""
             lines.append(f"- {r['start']:%b %d} → {r['end']:%b %d}: "
-                         f"{r['minutes'] / 1440:.1f} days, all {int(r['providers'])} providers "
-                         "(documented stream outage)" if r["providers"] == 4 else
-                         f"- {r['start']:%b %d} → {r['end']:%b %d}: "
-                         f"{r['minutes'] / 1440:.1f} days, {int(r['providers'])} providers")
+                         f"{r['minutes'] / 1440:.1f} days, "
+                         f"all {int(r['providers'])} providers{note}")
         lines.append("")
     else:
         lines += ["## Gaps (>90 min)", "", "- none", ""]
 
     # --- integrity checks (one line each; expand only on failure) ----------
-    dupes = con.sql(f"""
-        SELECT reference_time, provider_family, COUNT(*) AS n
-        FROM {db.CANONICAL_TABLE} GROUP BY 1, 2 HAVING n > 1
-    """).df()
-    null_off = con.sql(f"""
-        SELECT COUNT(*) AS n FROM {db.CANONICAL_TABLE}
-        WHERE inference_failure = 0 AND (parsed_time IS NULL OR guessed_offset_minutes IS NULL)
-    """).fetchall()[0][0]
-    acc_mismatch = con.sql(f"""
-        SELECT COUNT(*) AS n FROM {db.CANONICAL_TABLE}
-        WHERE is_accurate <> (ABS(guessed_offset_minutes) <= 5)
-    """).fetchall()[0][0]
+    integ = loader.integrity_counts(con).iloc[0]
+    dupes = loader.duplicate_keys(con)
+    null_off = int(integ["null_offsets"])
+    acc_mismatch = int(integ["accuracy_mismatches"])
 
-    refs = {r[0] for r in con.sql(f"""
-        SELECT DISTINCT captured_image_filename FROM {db.CANONICAL_TABLE}
-    """).fetchall()}
+    refs = data.referenced_frames(loader.rows(con))
     with zipfile.ZipFile(BACKUP_ZIP) as zf:
         pngs = {Path(e).name for e in zf.namelist()
                 if e.endswith(".png") and not e.startswith("__MACOSX")}
-    missing = refs - pngs
+    membership = data.archive_membership(refs, pngs)
+    missing = membership["missing"]
 
     lines += ["## Integrity", "",
               f"- duplicate (timestamp, provider) rows: {len(dupes)}",
               f"- successful rows with NULL parsed_time/offset: {null_off}",
               f"- is_accurate inconsistent with |offset| ≤ 5: {acc_mismatch}",
               f"- referenced frames missing from the image archive: {len(missing):,} "
-              f"(of {len(refs):,} referenced; {len(pngs) - len(refs & pngs):,} archived frames "
-              f"unreferenced, e.g. recording-outage periods)", ""]
+              f"(of {len(refs):,} referenced; {len(membership['unreferenced']):,} archived "
+              f"frames unreferenced, e.g. recording-outage periods)", ""]
 
     if len(dupes):
         problems.append(f"{len(dupes)} duplicate rows")
@@ -157,7 +116,6 @@ def main() -> int:
     from PIL import Image
     import numpy as np
 
-    DEGENERATE = {"std_lt": 10.0, "frac_extreme_gt": 0.9, "mean_lt": 20.0, "mean_gt": 235.0}
     stats_cache = db.ANALYSIS_DIR / "data" / "frame_stats.csv"
     if stats_cache.exists():
         fstats = pd.read_csv(stats_cache)
@@ -173,27 +131,18 @@ def main() -> int:
         stats_cache.parent.mkdir(parents=True, exist_ok=True)
         fstats.to_csv(stats_cache, index=False)
 
-    degenerate = fstats[
-        (fstats["std"] < DEGENERATE["std_lt"])
-        | (fstats["frac_white"] > DEGENERATE["frac_extreme_gt"])
-        | (fstats["frac_black"] > DEGENERATE["frac_extreme_gt"])
-        | (fstats["mean"] < DEGENERATE["mean_lt"])
-        | (fstats["mean"] > DEGENERATE["mean_gt"])
-    ]
-    deg_refs = int(degenerate["frame"].isin(refs).sum()) if len(degenerate) else 0
+    degenerate = data.degenerate_frames(fstats)
+    invalid = data.invalid_rows(loader.rows(con), fstats)
 
     lines += ["## Image validity screen", "",
               f"- {len(fstats):,} frames scanned; degenerate (near-uniform) frames: "
-              f"{len(degenerate):,}; referenced by kept rows: {deg_refs:,}", ""]
-    if deg_refs:
-        problems.append(f"{deg_refs} degenerate frames referenced by kept rows")
+              f"{len(degenerate):,}; referenced by kept rows: {len(invalid):,}", ""]
+    if len(invalid):
+        problems.append(f"{len(invalid)} degenerate frames referenced by kept rows")
         lines += [degenerate.to_markdown(index=False), ""]
 
     # --- failures ------------------------------------------------------------
-    fails = con.sql(f"""
-        SELECT provider_family, COUNT(*) AS failures
-        FROM {db.CANONICAL_TABLE} WHERE inference_failure = 1 GROUP BY 1 ORDER BY failures DESC
-    """).df()
+    fails = loader.failure_counts(con)
     total_fail = int(fails["failures"].sum()) if len(fails) else 0
     lines += ["## Failures", "",
               f"- {total_fail} failed inferences: "
