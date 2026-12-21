@@ -10,6 +10,11 @@ repo's existing src.database.Database abstraction.
 Without --write this is a dry run: the report is generated exactly as usual,
 but nothing is written to the canonical DB location.
 
+Report generation follows the shared pattern: data collection produces a
+:class:`ReintegrationStats` snapshot (statistics, not log lines), and
+:func:`build_report` deterministically formats it into markdown via
+``ai_tells_analysis.reporting``.
+
 Run:  uv run python -m experiments.reintegration.run [--write]
       (from the analysis/ directory)
 """
@@ -18,21 +23,47 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from ai_tells_analysis import db
+import pandas as pd
+
+from ai_tells_analysis import db, reporting
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true",
-                        help="export the canonical DB (default: dry run, report only)")
-    parser.add_argument("--dest", type=Path, default=db.CANONICAL_DB,
-                        help=f"canonical DB destination (default: {db.CANONICAL_DB})")
-    args = parser.parse_args(argv)
+@dataclass
+class ReintegrationStats:
+    """Everything the inspection report needs — collected once, formatted once."""
 
+    total_prod: int
+    total_dev: int
+    kept: int
+    provider_inventory: pd.DataFrame
+    unexpected_providers: list[str]
+    dropped_rows: pd.DataFrame
+    seam_overlap: int
+    no_microseconds: pd.DataFrame
+    n_image_refs: int
+    exported: bool = False
+    export_dest: Path | None = None
+    export_rows: int = 0
+    verdict_ok: bool = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.verdict_ok = (
+            not self.unexpected_providers
+            and self.seam_overlap == 0
+            and self.kept == self.total_prod + self.total_dev - len(self.dropped_rows)
+        )
+
+    @property
+    def dropped(self) -> int:
+        return self.total_prod + self.total_dev - self.kept
+
+
+def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
+    """Run every inspection check and return the statistics snapshot."""
     con = db.connect()
-    lines: list[str] = ["# Data re-integration — inspection log", ""]
 
     # --- row accounting -------------------------------------------------
     src = db._source_rows()
@@ -43,19 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         src.close()
     kept = db.canonical_row_count()
 
-    lines += [
-        "## Row accounting",
-        "",
-        f"- prod rows: {total_prod:,}",
-        f"- dev rows: {total_dev:,}",
-        f"- canonical (kept): {kept:,}",
-        f"- dropped: {total_prod + total_dev - kept:,} "
-        "(non-main providers + rows without an image reference)",
-        "",
-    ]
-
     # --- provider inventory --------------------------------------------
-    inv = con.sql(f"""
+    inventory = con.sql(f"""
         SELECT provider_family, COUNT(*) AS n,
                MIN(reference_system_time::TIMESTAMPTZ) AS first_ts,
                MAX(reference_system_time::TIMESTAMPTZ) AS last_ts,
@@ -63,38 +83,21 @@ def main(argv: list[str] | None = None) -> int:
                ROUND(AVG(is_accurate), 4) AS accuracy
         FROM inferences GROUP BY 1 ORDER BY n DESC, provider_family
     """).df()
-    lines += ["## Provider inventory (expected: exactly four main providers)", "",
-              inv.to_markdown(index=False), ""]
-    unexpected = set(inv["provider_family"]) - set(db.MAIN_PROVIDERS)
-    lines.append(f"- unexpected providers: {sorted(unexpected) or 'none'}")
-    lines.append("")
+    unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
 
     # --- dropped rows detail --------------------------------------------
     # db.dropped_rows() mirrors the canonical filter rules and labels each
     # excluded row with the rule(s) that removed it.
     dropped = db.dropped_rows()
-    lines += ["## Dropped rows",
-              "",
-              "Filter rules (in `src/ai_tells_analysis/db.py`): a row is kept only if",
-              "its `provider_family` is one of the four main providers **and** it references a",
-              "captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its",
-              "reason(s):",
-              ""]
-    if dropped:
-        import pandas as pd
-        lines += [pd.DataFrame([dict(r) for r in dropped]).to_markdown(index=False), ""]
-    else:
-        lines += ["- none — every raw row passed both filters", ""]
+    dropped_frame = pd.DataFrame([dict(r) for r in dropped])
 
     # --- seam check -------------------------------------------------------
-    seam = con.sql(f"""
+    seam_overlap = con.sql(f"""
         SELECT COUNT(*) AS overlap FROM sqlite_scan('{db.PROD_DB}', 'inference_results') p
         JOIN sqlite_scan('{db.DEV_DB}', 'inference_results') d
           ON p.reference_system_time = d.reference_system_time
          AND p.provider_family = d.provider_family
     """).fetchall()[0][0]
-    lines += ["## Seam check (prod ends Aug 30; dev real data starts Sep 5)", "",
-              f"- duplicate (timestamp, provider) pairs across the two DBs: {seam}", ""]
 
     # --- timestamp format variants ---------------------------------------
     # "Lacking microseconds" = the stored string has no fractional part at all
@@ -109,55 +112,133 @@ def main(argv: list[str] | None = None) -> int:
         WHERE NOT regexp_matches(reference_system_time::VARCHAR, '\\.[0-9]')
         ORDER BY ts_raw
     """).df()
-    lines += ["## Timestamp format variants (rows whose stored string lacks a fractional part)", "",
-              no_us.to_markdown(index=False) if len(no_us) else "- none", ""]
 
     # --- image-reference integrity ----------------------------------------
-    n_ref = con.sql(f"SELECT COUNT(DISTINCT captured_image_filename) FROM inferences").fetchall()[0][0]
-    lines += ["## Image references", "",
-              f"- distinct frame filenames referenced: {n_ref:,}",
-              "- (full membership check against the zip belongs to the data-quality "
-              "workstream; PLAN.md §2 already established all prod refs exist)", ""]
+    n_image_refs = con.sql(
+        "SELECT COUNT(DISTINCT captured_image_filename) FROM inferences"
+    ).fetchall()[0][0]
 
     # --- canonical DB export ----------------------------------------------
-    if args.write:
-        dest = db.export_canonical_db(args.dest, write=True)
-        n_out = sqlite3.connect(dest).execute(
+    exported, export_dest, export_rows = False, None, 0
+    if write:
+        export_dest = db.export_canonical_db(dest, write=True)
+        export_rows = sqlite3.connect(export_dest).execute(
             f"SELECT COUNT(*) FROM {db.CANONICAL_TABLE}").fetchone()[0]
-        lines += ["## Canonical DB export", "",
-                  f"- wrote {n_out:,} rows to `{dest.relative_to(db.ANALYSIS_DIR)}` "
-                  "(schema + indexes from the repo's `src.database.Database`)",
-                  "- later workstreams read this DB; re-integration is a one-off", ""]
+        exported = True
+
+    return ReintegrationStats(
+        total_prod=total_prod,
+        total_dev=total_dev,
+        kept=kept,
+        provider_inventory=inventory,
+        unexpected_providers=unexpected,
+        dropped_rows=dropped_frame,
+        seam_overlap=seam_overlap,
+        no_microseconds=no_us,
+        n_image_refs=n_image_refs,
+        exported=exported,
+        export_dest=export_dest,
+        export_rows=export_rows,
+    )
+
+
+def _display_path(path: Path) -> str:
+    """Path relative to analysis/ when inside it, absolute otherwise."""
+    try:
+        return str(path.relative_to(db.ANALYSIS_DIR))
+    except ValueError:
+        return str(path)
+
+
+def build_report(stats: ReintegrationStats) -> reporting.Report:
+    """Deterministically format the inspection statistics as markdown."""
+    report = reporting.Report("Data re-integration — inspection log")
+
+    report.heading("Row accounting")
+    report.stats({
+        "prod rows": stats.total_prod,
+        "dev rows": stats.total_dev,
+        "canonical (kept)": stats.kept,
+        "dropped (non-main providers + rows without an image reference)": stats.dropped,
+    })
+
+    report.heading("Provider inventory (expected: exactly four main providers)")
+    report.table(stats.provider_inventory)
+    report.bullets([f"unexpected providers: {stats.unexpected_providers or 'none'}"])
+
+    report.heading("Dropped rows")
+    report.paragraph(
+        "Filter rules (in `src/ai_tells_analysis/db.py`): a row is kept only if "
+        "its `provider_family` is one of the four main providers **and** it references a "
+        "captured frame (`captured_image_filename IS NOT NULL`). Every dropped row "
+        "and its reason(s):"
+    )
+    report.table(stats.dropped_rows)
+
+    report.heading("Seam check (prod ends Aug 30; dev real data starts Sep 5)")
+    report.stats({
+        "duplicate (timestamp, provider) pairs across the two DBs": stats.seam_overlap,
+    })
+
+    report.heading("Timestamp format variants (rows whose stored string lacks a fractional part)")
+    report.table(stats.no_microseconds)
+
+    report.heading("Image references")
+    report.stats({"distinct frame filenames referenced": stats.n_image_refs})
+    report.paragraph(
+        "(Full membership check against the zip belongs to the data-quality "
+        "workstream; PLAN.md §2 already established all prod refs exist.)"
+    )
+
+    report.heading("Canonical DB export")
+    if stats.exported and stats.export_dest is not None:
+        report.bullets([
+            f"wrote {stats.export_rows:,} rows to "
+            f"`{_display_path(stats.export_dest)}` "
+            "(schema + indexes from the repo's `src.database.Database`)",
+            "later workstreams read this DB; re-integration is a one-off",
+        ])
     else:
-        lines += ["## Canonical DB export", "",
-                  f"- dry run: no DB written. Re-run with `--write` to export "
-                  f"`{args.dest.relative_to(db.ANALYSIS_DIR)}`", ""]
+        report.paragraph(
+            "Dry run: no DB written. Re-run with `--write` to export "
+            f"`{_display_path(db.CANONICAL_DB)}`"
+        )
 
-    # --- verdict ------------------------------------------------------------
-    ok = (not unexpected) and seam == 0 and kept == total_prod + total_dev - len(dropped)
-    lines += ["## Verdict", "",
-              f"- dataset trusted: {'YES' if ok else 'NO — see findings above'}", ""]
+    report.heading("Verdict")
+    report.bullets([
+        f"dataset trusted: {'YES' if stats.verdict_ok else 'NO — see findings above'}"
+    ])
+    return report
 
-    out = db.REPORTS_DIR / "reintegration.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines))
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true",
+                        help="export the canonical DB (default: dry run, report only)")
+    parser.add_argument("--dest", type=Path, default=db.CANONICAL_DB,
+                        help=f"canonical DB destination (default: {db.CANONICAL_DB})")
+    args = parser.parse_args(argv)
+
+    stats = collect_stats(write=args.write, dest=args.dest)
+    out = build_report(stats).write(db.REPORTS_DIR / "reintegration.md")
+
     print(f"wrote {out}")
-    print(f"kept {kept:,} rows; dropped {total_prod + total_dev - kept:,}")
-    _print_drop_summary(dropped)
-    if args.write:
-        print(f"exported canonical DB -> {args.dest}")
+    print(f"kept {stats.kept:,} rows; dropped {stats.dropped:,}")
+    _print_drop_summary(stats.dropped_rows)
+    if stats.exported:
+        print(f"exported canonical DB -> {stats.export_dest}")
     else:
         print("dry run: pass --write to export the canonical DB")
-    return 0 if ok else 1
+    return 0 if stats.verdict_ok else 1
 
 
-def _print_drop_summary(dropped) -> None:
+def _print_drop_summary(dropped: pd.DataFrame) -> None:
     """Console summary of dropped rows and reasons (used by run_all.py too)."""
-    if not dropped:
+    if dropped.empty:
         print("dropped rows: none — every raw row passed both filters")
         return
     print(f"dropped rows ({len(dropped)}):")
-    for r in dropped:
+    for _, r in dropped.iterrows():
         print(f"  - [{r['source_db']} id={r['id']}] {r['provider_family']} "
               f"@ {r['reference_system_time']} guess={r['time_guess']!r}: {r['drop_reasons']}")
 

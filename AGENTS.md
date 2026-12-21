@@ -50,6 +50,7 @@ These exist; reach for them before writing anything new:
 | Pandas slicing / derived frames | `ai_tells_analysis.data` | ad-hoc DataFrame surgery per workstream |
 | Circular signed error, ±5-min accuracy, Wilson CI | `ai_tells_analysis.metrics` | recomputing per workstream |
 | Chart styling / save-to-reports | `ai_tells_analysis.plotting` | per-script matplotlib config |
+| Markdown report generation | `ai_tells_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
 
 The layering is deliberate (reviewed in PR #58): **experiments → data layer → loader → SQL**.
 An experiment script should contain no SQL; if it needs new data, add a named function to

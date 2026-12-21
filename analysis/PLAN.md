@@ -165,6 +165,7 @@ analysis/
     metrics.py     # shared metric definitions: circular signed error (12-hour clock
                    # face), ±5-min accuracy flag, Wilson confidence intervals
     plotting.py    # consistent chart styling; save-to-reports convention
+    reporting.py   # markdown report builder (mdformat-normalized, deterministic)
   experiments/
     reintegration/
       run.py       # entry point: uv run python -m experiments.reintegration.run (from analysis/)
