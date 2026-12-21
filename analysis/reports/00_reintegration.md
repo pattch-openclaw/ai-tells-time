@@ -1,0 +1,53 @@
+# WS0 — Re-integration inspection log
+
+## Row accounting
+
+- prod rows: 53,366
+- dev rows: 117,624
+- canonical (kept): 170,989
+- dropped: 1 (non-main providers + rows without an image reference)
+
+## Provider inventory (expected: exactly four main providers)
+
+| provider_family   |      n |   failures |   accuracy | first_ts                         | last_ts                          |
+|:------------------|-------:|-----------:|-----------:|:---------------------------------|:---------------------------------|
+| local             | 106861 |          0 |  0.441209  | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:44:00.002795+00:00 |
+| claude            |  21376 |        154 |  0.107317  | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
+| gemini            |  21376 |         58 |  0.46861   | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
+| openai            |  21376 |          1 |  0.0465475 | 2026-08-07 15:00:54.478825+00:00 | 2026-10-26 18:42:00.002654+00:00 |
+
+- unexpected providers: none
+
+## Dropped rows
+
+Filter rules (mirrored from `src/ai_tells_analysis/db.py`): a row is kept only if
+its `provider_family` is one of the four main providers **and** it references a
+captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its
+reason(s):
+
+| source_db   |   id | provider_family   | reference_system_time   | time_guess   | captured_image_filename   | drop_reasons                              |
+|:------------|-----:|:------------------|:------------------------|:-------------|:--------------------------|:------------------------------------------|
+| dev         |    2 | local             | 2026-08-06 10:45:00     | 3:15         |                           | no image reference (not a stream capture) |
+
+## Seam check (prod ends Aug 30; dev real data starts Sep 5)
+
+- duplicate (timestamp, provider) pairs across the two DBs: 0
+
+## Timestamp format variants (rows whose stored string lacks a fractional part)
+
+| source_db   | provider_family   | ts_raw              |
+|:------------|:------------------|:--------------------|
+| dev         | local             | 2026-08-06 10:45:00 |
+| dev         | local             | 2026-09-28 17:52:00 |
+| dev         | local             | 2026-10-06 13:02:00 |
+| dev         | local             | 2026-10-14 20:50:00 |
+| dev         | local             | 2026-10-19 23:33:00 |
+
+## Image references
+
+- distinct frame filenames referenced: 106,861
+- (full membership check against the zip is WS1's job; PLAN.md §2 already established all prod refs exist)
+
+## Verdict
+
+- dataset trusted: YES
