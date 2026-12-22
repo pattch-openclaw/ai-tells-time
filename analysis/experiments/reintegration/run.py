@@ -107,7 +107,7 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     n_image_refs = loader.distinct_image_refs(kept_df)
 
     # kept rows: the count the export itself would produce, via its own path
-    kept = db_writer.canonical_row_count()
+    kept = loader.canonical_row_count()
 
     # --- dropped rows detail -------------------------------------------------
     # Same scope predicate, applied to explain every exclusion.

@@ -128,6 +128,25 @@ def rows(con: sqlite3.Connection) -> pd.DataFrame:
     return _frame(con, f"SELECT {cols} FROM inferences")
 
 
+def canonical_row_count() -> int:
+    """How many rows the canonical dataset holds across both sources.
+
+    Counts through the same SQL the export runs (:data:`stream_analysis.db_writer
+    ._SELECT_CANONICAL`), so this is the number the artifact will contain rather
+    than a second opinion computed in pandas. The re-integration report uses it
+    to state what the export would keep; :func:`in_canonical_scope` is the pandas
+    statement of the same rules, and ``test_slices`` asserts the two agree.
+    """
+    from . import db_writer  # local import: db_writer imports this module
+
+    con = _source_rows()
+    try:
+        return con.execute(f"SELECT COUNT(*) FROM ({db_writer._SELECT_CANONICAL})",
+                           paths.MAIN_PROVIDERS).fetchone()[0]
+    finally:
+        con.close()
+
+
 def source_rows(source: str, *, parse_timestamps: bool = True) -> pd.DataFrame:
     """One *source* DB (``"prod"`` or ``"dev"``) as a DataFrame, unfiltered.
 

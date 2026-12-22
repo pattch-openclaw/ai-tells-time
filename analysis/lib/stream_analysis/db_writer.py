@@ -4,8 +4,10 @@ The only module in the package that **writes**. Everything else reads.
 
 The re-integration is a one-off: it unions the two source DBs, drops rows
 outside scope, and exports a single clean SQLite database that every later
-workstream reads — no experiment ever re-integrates. This module owns that
-export and the source-side counting the inspection report needs to describe it.
+workstream reads — no experiment ever re-integrates. This module owns the export
+and the source-side detail the inspection report needs to describe it; counting
+what the export would keep is :func:`stream_analysis.loader.canonical_row_count`'s
+job, since reading rows is the loader's concern.
 
 It reuses the repo's existing :class:`src.database.Database` abstraction for the
 output DB's schema and connections rather than re-implementing them, so the
@@ -14,8 +16,8 @@ exported DB is a drop-in for existing tooling.
 The canonical filter rules are expressed twice on purpose: once in SQL here
 (:data:`_SELECT_CANONICAL`, which the export runs) and once in pandas in
 :func:`stream_analysis.loader.in_canonical_scope` (which lets the inspection
-report characterize the *sources* with the same rules). ``test_db_writer``
-asserts the two agree, so they cannot drift silently.
+report characterize the *sources* with the same rules). ``test_slices`` asserts
+the two agree, so they cannot drift silently.
 
 Source layout (see analysis/README.md): ``data/backup/`` holds untouched copies
 from the Drive backup; ``data/ingest/`` holds validated working copies produced
@@ -46,16 +48,6 @@ _SELECT_CANONICAL = f"""
       AND p.captured_image_filename IS NOT NULL  -- drops the stray Aug 6 manual-test row
     ORDER BY p.reference_system_time
 """
-
-
-def canonical_row_count() -> int:
-    """How many rows the re-integration would keep (dry-run count)."""
-    con = loader._source_rows()
-    try:
-        return con.execute(f"SELECT COUNT(*) FROM ({_SELECT_CANONICAL})",
-                           paths.MAIN_PROVIDERS).fetchone()[0]
-    finally:
-        con.close()
 
 
 def dropped_rows() -> list[sqlite3.Row]:
