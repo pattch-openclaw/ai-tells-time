@@ -1,6 +1,6 @@
 """Unit tests for the data layer (layer 2: pandas slices, no SQL).
 
-Every function here takes a DataFrame from :mod:`ai_tells_analysis.loader` and
+Every function here takes a DataFrame from :mod:`stream_analysis.loader` and
 derives from it with pandas. The assertions pin both the result and the column
 contract the reports depend on.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from ai_tells_analysis import data, db, loader
+from stream_analysis import data, db, loader
 
 
 @pytest.fixture

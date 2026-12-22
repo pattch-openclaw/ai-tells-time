@@ -19,7 +19,7 @@ and ordering are deliberate and reviewed.
 The repo is a **uv workspace** with two members:
 
 - `ai-tells-time` — the root pipeline package (`src/`, `main.py`)
-- `ai-tells-analysis` — the analysis package (`analysis/src/ai_tells_analysis/`)
+- `stream-analysis` — the analysis package (`analysis/lib/stream_analysis/`)
 
 Rules:
 
@@ -31,8 +31,8 @@ Rules:
 - **Dependencies are declared in `pyproject.toml`, pinned in `uv.lock`.** Both are committed.
   If you add or change a dependency, run `uv lock` and commit the regenerated `uv.lock` in
   the same change — the `hooks/pre-commit` hook enforces this. Never hand-edit `uv.lock`.
-- **Imports need no path hacks.** The workspace install puts both `ai_tells_analysis` and the
-  root `src` package on the venv path, so `from ai_tells_analysis import db` and
+- **Imports need no path hacks.** The workspace install puts both `stream_analysis` and the
+  root `src` package on the venv path, so `from stream_analysis import db` and
   `from src.database import Database` work from anywhere. Do **not** add `sys.path.insert`
   or `PYTHONPATH` manipulation — that was explicitly removed in review (PR #56) as an unclear
   import hack. If a new package needs to be importable, add it as a workspace member instead.
@@ -44,13 +44,13 @@ These exist; reach for them before writing anything new:
 | Need | Use | Not |
 |---|---|---|
 | SQLite connection / `inference_results` schema + indexes | `src.database.Database` (root) | hand-rolled `sqlite3.connect` + `CREATE TABLE` |
-| Canonical re-integrated dataset (read) | `ai_tells_analysis.db.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
+| Canonical re-integrated dataset (read) | `stream_analysis.db.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
 | The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by the re-integration export (`--write`) | re-running re-integration in every experiment |
-| Raw SQL queries | `ai_tells_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
-| Pandas slicing / derived frames | `ai_tells_analysis.data` | ad-hoc DataFrame surgery per workstream |
-| Circular signed error, ±5-min accuracy, Wilson CI | `ai_tells_analysis.metrics` | recomputing per workstream |
-| Chart styling / save-to-reports | `ai_tells_analysis.plotting` | per-script matplotlib config |
-| Markdown report generation | `ai_tells_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
+| Raw SQL queries | `stream_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
+| Pandas slicing / derived frames | `stream_analysis.data` | ad-hoc DataFrame surgery per workstream |
+| Circular signed error, ±5-min accuracy, Wilson CI | `stream_analysis.metrics` | recomputing per workstream |
+| Chart styling / save-to-reports | `stream_analysis.plotting` | per-script matplotlib config |
+| Markdown report generation | `stream_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
 
 The layering is deliberate (reviewed in PR #58): **experiments → data layer → loader → SQL**.
 An experiment script should contain no SQL; if it needs new data, add a named function to
@@ -80,7 +80,7 @@ stray Aug 6 manual-test row is excluded by the canonical filter. Known data gaps
   temporal effects → frame-level analysis (optional). The outlier gate runs *before* any
   analysis result is computed — no workstream runs on an unscreened corpus.
 - Each workstream lives in `analysis/experiments/<name>/` as `run.py` + `notes.md`,
-  imports from `ai_tells_analysis` only (no cross-experiment imports), and is idempotent:
+  imports from `stream_analysis` only (no cross-experiment imports), and is idempotent:
   re-running regenerates its outputs deterministically from `data/ingest/`. Report files
   under `analysis/reports/` are named for their content (`reintegration.md`,
   `data_quality.md`), not by workstream number.

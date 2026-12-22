@@ -2,7 +2,7 @@
 
 The loader reads; it does not analyze. These tests cover the two reads it
 exposes and the column/dtype contract they guarantee — every derived slice is
-tested against ``ai_tells_analysis.data`` in test_data.py.
+tested against ``stream_analysis.data`` in test_data.py.
 
 Run from the analysis/ directory:
     .venv/bin/python -m pytest tests/test_loader.py
@@ -13,7 +13,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from ai_tells_analysis import loader
+from stream_analysis import loader
 
 
 @pytest.fixture

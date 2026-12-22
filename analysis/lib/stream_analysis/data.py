@@ -1,6 +1,6 @@
 """Data layer: slice loaded DataFrames with pandas (layer 2).
 
-Everything above this module receives DataFrames from :mod:`ai_tells_analysis.loader`
+Everything above this module receives DataFrames from :mod:`stream_analysis.loader`
 and derives from them with pandas — no SQL, ever. This is the layer that answers
 questions ("how many rows per provider?", "where are the gaps?"); the loader only
 hands over the rows.
@@ -24,7 +24,7 @@ from . import db
 def in_canonical_scope(df: pd.DataFrame) -> pd.Series:
     """Boolean mask of rows the canonical dataset keeps.
 
-    Mirrors the two rules :func:`ai_tells_analysis.db.export_canonical_db`
+    Mirrors the two rules :func:`stream_analysis.db.export_canonical_db`
     applies when it writes the artifact: the provider must be one of the four
     main providers, and the row must reference a captured frame. Expressed here
     in pandas so the re-integration report can characterize the *sources* with

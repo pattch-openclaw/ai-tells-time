@@ -129,7 +129,7 @@ analysis/
   pyproject.toml     <- package metadata + dependencies (editable install)
   .venv is at the repo root (uv workspace); see root SETUP.md
   data/              <- git-ignored (backup/, ingest/, images/)
-  src/ai_tells_analysis/   <- shared library package (§4.1)
+  src/stream_analysis/   <- shared library package (§4.1)
   experiments/       <- one directory per workstream (§4.1)
   reports/           <- generated markdown + PNG charts, committed (§4.1)
 ```
@@ -158,7 +158,7 @@ Layout:
 
 ```
 analysis/
-  src/ai_tells_analysis/
+  src/stream_analysis/
     __init__.py
     db.py          # SQLite connections, schema constants, canonical loader for the
                    # re-integrated dataset — every experiment starts here
@@ -176,7 +176,7 @@ analysis/
 ```
 
 Rules:
-- Experiments import from `ai_tells_analysis` only; no cross-experiment imports.
+- Experiments import from `stream_analysis` only; no cross-experiment imports.
   Each experiment is independently runnable and idempotent (re-running regenerates its
   outputs deterministically from `data/ingest/`).
 - Interpretation lives in each experiment's `notes.md`, next to the code that produced it.

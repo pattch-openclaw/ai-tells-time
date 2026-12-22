@@ -3,7 +3,7 @@
 The loader does one thing — **read rows and hand back DataFrames**. It contains
 no aggregates, no filters beyond the canonical scope that ``db.connect()``
 already applies, and no analysis. Every slice, group-by, or integrity check is
-a pandas operation on the returned frame (layer 2, ``ai_tells_analysis.data``).
+a pandas operation on the returned frame (layer 2, ``stream_analysis.data``).
 
 The rule this enforces: **data loaded after this point is always sliced with
 pandas DataFrames.** SQL appears in exactly two places in the analysis package:
@@ -23,7 +23,7 @@ Design rules:
   timestamp columns are parsed to tz-aware UTC datetimes (the stored strings
   are ISO-8601 UTC; a handful lack the fractional part).
 - The canonical dataset (union of prod + dev, four main providers, stray test
-  row dropped) is exposed as ``inferences`` by :func:`ai_tells_analysis.db.connect`.
+  row dropped) is exposed as ``inferences`` by :func:`stream_analysis.db.connect`.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def rows(con: sqlite3.Connection) -> pd.DataFrame:
 
     This is the loader's whole job: read the rows. Everything derived from them
     — per-provider counts, gaps, duplicate detection, integrity checks — is a
-    pandas operation on this frame in :mod:`ai_tells_analysis.data`.
+    pandas operation on this frame in :mod:`stream_analysis.data`.
     """
     cols = ", ".join(ROW_COLUMNS)
     return _frame(con, f"SELECT {cols} FROM inferences")
@@ -84,7 +84,7 @@ def source_rows(source: str, *, parse_timestamps: bool = True) -> pd.DataFrame:
     The re-integration workstream characterizes the sources before the canonical
     export exists, so it needs the raw rows too — read here rather than queried
     in the experiment. No filtering is applied: this is the pre-filter view, and
-    the canonical scope rules live in :mod:`ai_tells_analysis.data`.
+    the canonical scope rules live in :mod:`stream_analysis.data`.
 
     Pass ``parse_timestamps=False`` to keep ``reference_system_time`` as the raw
     stored string, for checks that inspect the text itself (whether it carries a

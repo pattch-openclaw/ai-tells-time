@@ -13,7 +13,7 @@ import sqlite3
 
 import pytest
 
-from ai_tells_analysis import db
+from stream_analysis import db
 
 
 def _write_minimal_canonical(path) -> None:
