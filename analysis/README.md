@@ -56,8 +56,12 @@ uv run python -m experiments.reintegration.run --write   # from analysis/
 # run a workstream experiment (from the analysis/ directory)
 uv run python -m experiments.reintegration.run
 
-# or run everything in order, fail-fast (PLAN.md §5), from the repo root
-uv run python analysis/run_all.py
+# or run everything in order, fail-fast (PLAN.md §5), from the repo root.
+# The runner first ensures the canonical DB exists: it reuses the export when
+# one is present and readable, and exports it from the source DBs when it is
+# missing (--write). Experiments never create it themselves — db.connect()
+# refuses to open a union of the sources.
+uv run python analysis/run_all.py --write
 ```
 
 Because the workspace install puts `stream_analysis` and the repo's `src`
