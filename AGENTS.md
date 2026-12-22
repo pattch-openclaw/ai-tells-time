@@ -46,65 +46,15 @@ These exist; reach for them before writing anything new:
 | SQLite connection / `inference_results` schema + indexes | `src.database.Database` (root) | hand-rolled `sqlite3.connect` + `CREATE TABLE` |
 | Canonical re-integrated dataset (read) | `ai_tells_analysis.db.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
 | The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by the re-integration export (`--write`) | re-running re-integration in every experiment |
-| Reading rows into DataFrames | `ai_tells_analysis.loader` (`rows()`, `source_rows()`) | any SQL outside `db.py` |
-| Pandas slicing / derived frames | `ai_tells_analysis.data` | aggregate SQL, ad-hoc DataFrame surgery per workstream |
+| Raw SQL queries | `ai_tells_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
+| Pandas slicing / derived frames | `ai_tells_analysis.data` | ad-hoc DataFrame surgery per workstream |
 | Circular signed error, ±5-min accuracy, Wilson CI | `ai_tells_analysis.metrics` | recomputing per workstream |
 | Chart styling / save-to-reports | `ai_tells_analysis.plotting` | per-script matplotlib config |
 | Markdown report generation | `ai_tells_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
 
-### Data access: rows are loaded, everything else is pandas (decided in PR #63)
-
-The layering is **experiments → data layer (`data.py`) → loader (`loader.py`) → rows**.
-SQL exists in exactly two places in the analysis package:
-
-- `db.py` — connections, and the one-off canonical export, which must express the prod+dev
-  union in SQL (an ATTACH + UNION ALL). This is the only place a query describes *set*
-  operations across databases.
-- `loader.py` — two row reads (`rows()`, `source_rows()`), whose only job is to hand back
-  rows with predictable columns and tz-aware UTC timestamps.
-
-**Everything that counts, groups, joins, filters, or compares is a pandas operation on those
-frames, in `data.py`.** No experiment script contains SQL; no loader function contains an
-aggregate. If you need a new question answered, add a pandas function to `data.py` — do not
-add a query.
-
-Why this was decided, so it does not get relitigated: the first version of `loader.py`
-(PR #60/#63's initial revision) exposed nine functions that were really *queries* —
-`GROUP BY` aggregates, a `LAG() OVER (PARTITION BY ...)` window function over `julianday()`
-arithmetic, `HAVING` clauses, `COUNT(CASE WHEN ...)`. Three consequences showed up in review:
-
-- **It duplicated the layer above it.** `provider_counts()` (SQL) and `data.provider_summary()`
-  (pandas) computed the same thing; `loader.gaps()` fed `data.collapse_gaps()`. The boundary
-  was already collapsing at both ends.
-- **The SQL was less accurate.** `julianday()` has ~1e-9 day resolution, so gap durations
-  drifted ~0.8 ms over a multi-day span. `Series.diff()` on timestamps is exact to the stored
-  microsecond — pandas was both faster and more correct here.
-- **It forced an exception that broke the rule.** `experiments/reintegration/run.py` carried
-  13 SQL expressions of its own because it inspects the *source* DBs, which the canonical
-  loader cannot reach by design. "The loader is where SQL lives" was never actually true.
-
-Two functions were dead code (`provider_counts`, `raw_counts` — no callers outside their own
-tests). Deleting them was part of the same change.
-
-**Corollary — the canonical DB has no create-on-connect affordance.** `db.connect()` opens the
-exported artifact read-only and raises `FileNotFoundError` when it is missing; it never
-re-derives a union of the sources, not even temporarily. Creating or reusing that artifact is
-the *caller's* responsibility, done before any connection opens. A connection that silently
-rebuilt the union would mask a missing or stale export.
-
-The runner owns that step: `analysis/run_all.py` calls `ensure_canonical_db()` before any
-experiment runs (reuse a readable export as-is; rebuild from the sources only with `--write`;
-report and defer when the sources are missing). That lands with PR #61 — on `main` today,
-export the artifact yourself first:
-
-```bash
-uv run python -m experiments.reintegration.run --write   # from analysis/
-uv run python analysis/run_all.py
-```
-
-Note the boundary this leaves: `db._source_rows()` still exists for the re-integration
-workstream, which characterizes the sources *before* the export exists. It returns a
-connection, and `loader.source_rows()` is the only sanctioned way to turn it into a DataFrame.
+The layering is deliberate (reviewed in PR #58): **experiments → data layer → loader → SQL**.
+An experiment script should contain no SQL; if it needs new data, add a named function to
+`loader.py` first, then slice it in `data.py`.
 
 ## Data layout (all under `analysis/data/`, git-ignored)
 
