@@ -22,7 +22,7 @@
 
 ## Dropped rows
 
-Filter rules (in `src/ai_tells_analysis/db.py`): a row is kept only if its `provider_family` is one of the four main providers **and** it references a captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its reason(s):
+Filter rules (in `lib/stream_analysis/db.py`): a row is kept only if its `provider_family` is one of the four main providers **and** it references a captured frame (`captured_image_filename IS NOT NULL`). Every dropped row and its reason(s):
 
 | source_db |  id | provider_family | reference_system_time     | time_guess | captured_image_filename | drop_reasons                              |
 | :-------- | --: | :-------------- | :------------------------ | :--------- | :---------------------- | :---------------------------------------- |

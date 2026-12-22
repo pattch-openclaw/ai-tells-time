@@ -1,11 +1,11 @@
-"""Tests for the shared markdown report helper (ai_tells_analysis.reporting)."""
+"""Tests for the shared markdown report helper (stream_analysis.reporting)."""
 
 from __future__ import annotations
 
 import pandas as pd
 import pytest
 
-from ai_tells_analysis import reporting
+from stream_analysis import reporting
 
 
 def test_render_is_canonical_and_idempotent():

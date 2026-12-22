@@ -7,8 +7,8 @@ and the canonical-filter edge cases (a stray no-image row, an out-of-scope
 provider).
 
 The library resolves its source paths from module-level constants in
-``ai_tells_analysis.db``; the fixture monkeypatches those to point at the tmp
-directory. ``ai_tells_analysis`` itself comes from the uv workspace editable
+``stream_analysis.db``; the fixture monkeypatches those to point at the tmp
+directory. ``stream_analysis`` itself comes from the uv workspace editable
 install (see root ``pyproject.toml`` / ``AGENTS.md``) — no sys.path games here.
 """
 
@@ -75,7 +75,7 @@ def synthetic_dbs(tmp_path, monkeypatch):
     Returns (ingest_dir, expected) where ``expected`` describes what the
     canonical loader should keep.
     """
-    from ai_tells_analysis import db as dbmod
+    from stream_analysis import db as dbmod
 
     ingest = tmp_path / "ingest"
     ingest.mkdir()

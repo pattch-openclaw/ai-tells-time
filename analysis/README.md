@@ -11,7 +11,7 @@ analysis/
                    #   dev_inference.db, prod_inference.db, images.zip
     ingest/        # validated working copies produced by ingest.py
     images/        # unzipped clock captures (optional)
-  src/ai_tells_analysis/  # shared library: db.py, metrics.py, plotting.py, reporting.py
+  src/stream_analysis/  # shared library: db.py, metrics.py, plotting.py, reporting.py
   experiments/     # one directory per workstream (run.py + notes.md)
   reports/         # generated markdown + PNG charts (committed, shareable)
   ingest.py        # copy + validate backup into data/ingest/
@@ -59,7 +59,7 @@ uv run python -m experiments.reintegration.run
 uv run python analysis/run_all.py
 ```
 
-Because the workspace install puts `ai_tells_analysis` and the repo's `src`
+Because the workspace install puts `stream_analysis` and the repo's `src`
 package on the venv's path, experiment scripts import them normally — no
 `sys.path` manipulation anywhere. Dependencies are declared in
 `analysis/pyproject.toml` and pinned in `uv.lock` (`uv lock` regenerates the

@@ -16,7 +16,7 @@ provides the pieces every builder needs:
 
 Typical use, in an experiment's ``run.py``::
 
-    from ai_tells_analysis import db, reporting
+    from stream_analysis import db, reporting
 
     def build_report(stats: MyStats) -> reporting.Report:
         report = reporting.Report("Data quality report")

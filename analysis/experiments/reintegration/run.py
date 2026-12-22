@@ -13,12 +13,12 @@ but nothing is written to the canonical DB location.
 Report generation follows the shared pattern: data collection produces a
 :class:`ReintegrationStats` snapshot (statistics, not log lines), and
 :func:`build_report` deterministically formats it into markdown via
-``ai_tells_analysis.reporting``.
+``stream_analysis.reporting``.
 
 This script contains no SQL. The source DBs are read as DataFrames by
-:func:`ai_tells_analysis.loader.source_rows`, and every check below is a pandas
-operation in :mod:`ai_tells_analysis.data` — including the canonical filter
-rules, which live in one place (:func:`ai_tells_analysis.data.in_canonical_scope`)
+:func:`stream_analysis.loader.source_rows`, and every check below is a pandas
+operation in :mod:`stream_analysis.data` — including the canonical filter
+rules, which live in one place (:func:`stream_analysis.data.in_canonical_scope`)
 shared with the export.
 
 Run:  uv run python -m experiments.reintegration.run [--write]
@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ai_tells_analysis import data, db, loader, reporting
+from stream_analysis import data, db, loader, reporting
 
 
 @dataclass
@@ -71,7 +71,7 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
 
     Reads the two *source* DBs as DataFrames — this experiment characterizes what
     the export would produce, so it must run before the canonical DB exists.
-    The canonical filter rules come from :func:`ai_tells_analysis.data.in_canonical_scope`,
+    The canonical filter rules come from :func:`stream_analysis.data.in_canonical_scope`,
     the same pandas predicate the export's scope is described by, not re-implemented.
     """
     # --- read the sources as DataFrames ------------------------------------
@@ -178,7 +178,7 @@ def build_report(stats: ReintegrationStats) -> reporting.Report:
 
     report.heading("Dropped rows")
     report.paragraph(
-        "Filter rules (in `src/ai_tells_analysis/db.py`): a row is kept only if "
+        "Filter rules (in `lib/stream_analysis/db.py`): a row is kept only if "
         "its `provider_family` is one of the four main providers **and** it references a "
         "captured frame (`captured_image_filename IS NOT NULL`). Every dropped row "
         "and its reason(s):"

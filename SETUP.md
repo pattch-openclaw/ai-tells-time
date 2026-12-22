@@ -14,7 +14,7 @@ under `analysis/`.
 
 The repository is a **uv workspace** with two members: the root pipeline package
 (`ai-tells-time`) and the data-analysis package (`analysis/`, member
-`ai-tells-analysis`). Both are installed into a single `.venv` at the repo root.
+`stream-analysis`). Both are installed into a single `.venv` at the repo root.
 
 ```bash
 # Clone the repository
