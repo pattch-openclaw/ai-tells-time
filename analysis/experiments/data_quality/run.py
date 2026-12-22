@@ -45,6 +45,7 @@ class DataQualityStats:
     worst_miss: tuple | None
     gaps: pd.DataFrame
     dupes: pd.DataFrame
+    dup_images: pd.DataFrame
     null_offsets: int
     accuracy_mismatches: int
     n_referenced: int
@@ -109,6 +110,7 @@ def collect_stats() -> DataQualityStats:
     # --- integrity checks ---------------------------------------------------
     integ = loader.integrity_counts(df).iloc[0]
     dupes = loader.duplicate_keys(df)
+    dup_images = loader.duplicate_images(df)
     null_off = int(integ["null_offsets"])
     acc_mismatch = int(integ["accuracy_mismatches"])
 
@@ -131,6 +133,8 @@ def collect_stats() -> DataQualityStats:
     # --- problems (verdict inputs) ---------------------------------------------
     if len(dupes):
         problems.append(f"{len(dupes)} duplicate rows")
+    if len(dup_images):
+        problems.append(f"{len(dup_images)} repeat (provider, image) inferences")
     if null_off:
         problems.append(f"{null_off} successful rows with NULL offset")
     if acc_mismatch:
@@ -149,6 +153,7 @@ def collect_stats() -> DataQualityStats:
         worst_miss=worst,
         gaps=collapsed,
         dupes=dupes,
+        dup_images=dup_images,
         null_offsets=null_off,
         accuracy_mismatches=acc_mismatch,
         n_referenced=len(refs),
@@ -215,6 +220,7 @@ def build_report(stats: DataQualityStats) -> reporting.Report:
     report.heading("Integrity")
     report.stats({
         "duplicate (timestamp, provider) rows": len(stats.dupes),
+        "repeat (provider, image) inferences": len(stats.dup_images),
         "successful rows with NULL parsed_time/offset": stats.null_offsets,
         "is_accurate inconsistent with |offset| ≤ 5": stats.accuracy_mismatches,
         "referenced frames missing from the image archive": stats.n_missing_frames,
@@ -224,6 +230,9 @@ def build_report(stats: DataQualityStats) -> reporting.Report:
     if len(stats.dupes):
         report.paragraph("Duplicate rows:")
         report.table(stats.dupes)
+    if len(stats.dup_images):
+        report.paragraph("Repeat (provider, image) inferences:")
+        report.table(stats.dup_images)
 
     report.heading("Image validity screen")
     report.stats({

@@ -22,6 +22,7 @@ Short days: 2 large-gap days (2026-08-07, 2026-09-05); 8 near-full days, missing
 | statistic                                                    | value   |
 | ------------------------------------------------------------ | ------- |
 | duplicate (timestamp, provider) rows                         | 0       |
+| repeat (provider, image) inferences                          | 0       |
 | successful rows with NULL parsed_time/offset                 | 0       |
 | is_accurate inconsistent with \|offset\| ≤ 5                 | 0       |
 | referenced frames missing from the image archive             | 0       |
