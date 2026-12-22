@@ -25,7 +25,7 @@ Facts verified directly against `data/ingest/` before writing any experiment cod
   `__MACOSX` junk entries). All 106,861 distinct referenced frames exist in the
   zip — zero missing. Full membership re-check belongs to the data-quality workstream.
 
-## Decisions baked into the loader (`src/stream_analysis/db.py`)
+## Decisions baked into the loader (`lib/stream_analysis/loader.py`)
 
 - Canonical filter: four main providers AND `captured_image_filename IS NOT NULL`
   (this drops exactly the stray test row; no other row lacks a reference).

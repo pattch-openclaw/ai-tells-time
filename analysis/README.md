@@ -11,7 +11,8 @@ analysis/
                    #   dev_inference.db, prod_inference.db, images.zip
     ingest/        # validated working copies produced by ingest.py
     images/        # unzipped clock captures (optional)
-  src/stream_analysis/  # shared library: db.py, metrics.py, plotting.py, reporting.py
+  lib/stream_analysis/  # shared library: paths.py, loader.py, db_writer.py,
+                       #   metrics.py, plotting.py, reporting.py
   experiments/     # one directory per workstream (run.py + notes.md)
   reports/         # generated markdown + PNG charts (committed, shareable)
   ingest.py        # copy + validate backup into data/ingest/

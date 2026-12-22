@@ -7,7 +7,7 @@ and the canonical-filter edge cases (a stray no-image row, an out-of-scope
 provider).
 
 The library resolves its source paths from module-level constants in
-``stream_analysis.db``; the fixture monkeypatches those to point at the tmp
+``stream_analysis.paths``; the fixture monkeypatches those to point at the tmp
 directory. ``stream_analysis`` itself comes from the uv workspace editable
 install (see root ``pyproject.toml`` / ``AGENTS.md``) — no sys.path games here.
 """
@@ -75,7 +75,7 @@ def synthetic_dbs(tmp_path, monkeypatch):
     Returns (ingest_dir, expected) where ``expected`` describes what the
     canonical loader should keep.
     """
-    from stream_analysis import db as dbmod
+    from stream_analysis import db_writer, paths as pathsmod
 
     ingest = tmp_path / "ingest"
     ingest.mkdir()
@@ -109,17 +109,17 @@ def synthetic_dbs(tmp_path, monkeypatch):
 
     # Redirect the library at the synthetic DBs. monkeypatch restores the real
     # paths automatically when the fixture tears down.
-    monkeypatch.setattr(dbmod, "INGEST_DIR", ingest)
-    monkeypatch.setattr(dbmod, "PROD_DB", ingest / "prod_inference.db")
-    monkeypatch.setattr(dbmod, "DEV_DB", ingest / "dev_inference.db")
+    monkeypatch.setattr(pathsmod, "INGEST_DIR", ingest)
+    monkeypatch.setattr(pathsmod, "PROD_DB", ingest / "prod_inference.db")
+    monkeypatch.setattr(pathsmod, "DEV_DB", ingest / "dev_inference.db")
     canonical = ingest / "canonical_inference.db"
-    monkeypatch.setattr(dbmod, "CANONICAL_DB", canonical)
-    monkeypatch.setattr(dbmod, "REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setattr(pathsmod, "CANONICAL_DB", canonical)
+    monkeypatch.setattr(pathsmod, "REPORTS_DIR", tmp_path / "reports")
 
     # Export the synthetic pair through the library's own one-off export so the
     # tests exercise the same canonical DB the experiments read (db.connect()
     # prefers it when present).
-    dbmod.export_canonical_db(canonical, write=True)
+    db_writer.export_canonical_db(canonical, write=True)
 
     yield ingest, {
         "kept": 6,          # 3 prod + 3 clean dev (stray + wrong-provider dropped)

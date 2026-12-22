@@ -129,7 +129,7 @@ analysis/
   pyproject.toml     <- package metadata + dependencies (editable install)
   .venv is at the repo root (uv workspace); see root SETUP.md
   data/              <- git-ignored (backup/, ingest/, images/)
-  src/stream_analysis/   <- shared library package (§4.1)
+  lib/stream_analysis/  <- shared library package (§4.1)
   experiments/       <- one directory per workstream (§4.1)
   reports/           <- generated markdown + PNG charts, committed (§4.1)
 ```
@@ -158,10 +158,12 @@ Layout:
 
 ```
 analysis/
-  src/stream_analysis/
+  lib/stream_analysis/
     __init__.py
-    db.py          # SQLite connections, schema constants, canonical loader for the
-                   # re-integrated dataset — every experiment starts here
+    paths.py       # where the data lives + scope constants (MAIN_PROVIDERS, table name)
+    loader.py      # connections, row reads, and basic slices (counts, gaps, integrity)
+                   # — every experiment starts here
+    db_writer.py   # builds the canonical artifact; the only module that writes
     metrics.py     # shared metric definitions: circular signed error (12-hour clock
                    # face), ±5-min accuracy flag, Wilson confidence intervals
     plotting.py    # consistent chart styling; save-to-reports convention
