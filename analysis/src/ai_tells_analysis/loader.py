@@ -1,12 +1,24 @@
-"""Data loader: the only place raw SQL lives (layer 1).
+"""Data loader: read the canonical dataset into pandas DataFrames (layer 1).
 
-Exposes small, named query functions that each return a pandas DataFrame.
-Everything downstream (the data layer in ``data.py``, the experiments) goes
-through these — no experiment writes SQL of its own.
+The loader does one thing — **read rows and hand back DataFrames**. It contains
+no aggregates, no filters beyond the canonical scope that ``db.connect()``
+already applies, and no analysis. Every slice, group-by, or integrity check is
+a pandas operation on the returned frame (layer 2, ``ai_tells_analysis.data``).
+
+The rule this enforces: **data loaded after this point is always sliced with
+pandas DataFrames.** SQL appears in exactly two places in the analysis package:
+
+* ``db.py`` — opening connections and the one-off canonical export, which must
+  express the union of the two source DBs in SQL (an ATTACH + UNION ALL); and
+* this module's two row reads (``rows()`` and ``source_rows()``), whose only job
+  is to hand back rows.
+
+Anything that counts, groups, joins, or compares belongs above this layer,
+where it is written in pandas rather than in a string.
 
 Design rules:
-- One function per question, named for the question ("rows", "daily_counts",
-  "gaps"), not for the SQL it happens to contain.
+- One function per *read*, named for what it returns — not for a query it
+  happens to run.
 - Every function returns a DataFrame with predictable columns and dtypes;
   timestamp columns are parsed to tz-aware UTC datetimes (the stored strings
   are ISO-8601 UTC; a handful lack the fractional part).
@@ -23,7 +35,7 @@ import pandas as pd
 
 from . import db
 
-#: Columns every row-level query returns, in a stable order.
+#: Columns every row-level read returns, in a stable order.
 ROW_COLUMNS = [
     "id", "reference_system_time", "model_name", "provider_family", "time_guess",
     "inference_failure", "captured_image_filename", "parsed_time",
@@ -31,12 +43,16 @@ ROW_COLUMNS = [
     "source_db",
 ]
 
+#: Timestamp columns parsed to tz-aware UTC on every row-level read.
+TIMESTAMP_COLUMNS = ("reference_system_time", "parsed_time")
 
-def _df(con: sqlite3.Connection, sql: str, ts_cols: tuple[str, ...] = ()) -> pd.DataFrame:
-    """Run ``sql`` and return a DataFrame, parsing ``ts_cols`` to tz-aware UTC."""
+
+def _frame(con: sqlite3.Connection, sql: str) -> pd.DataFrame:
+    """Run ``sql`` and parse its timestamp columns to tz-aware UTC."""
     df = pd.read_sql(sql, con)
-    for col in ts_cols:
-        df[col] = pd.to_datetime(df[col], utc=True, format="ISO8601")
+    for col in TIMESTAMP_COLUMNS:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], utc=True, format="ISO8601")
     return df
 
 
@@ -45,175 +61,46 @@ def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
 
     ``db_path`` defaults to the canonical DB's expected location; pass an
     alternate to read a different copy. Raises ``FileNotFoundError`` when the
-    DB does not exist.
+    DB does not exist — the caller creates the artifact, a connection never
+    re-derives it.
     """
     return db.connect(db_path)
 
 
 def rows(con: sqlite3.Connection) -> pd.DataFrame:
-    """The full canonical dataset as a DataFrame, one row per inference."""
+    """The full canonical dataset as one DataFrame, one row per inference.
+
+    This is the loader's whole job: read the rows. Everything derived from them
+    — per-provider counts, gaps, duplicate detection, integrity checks — is a
+    pandas operation on this frame in :mod:`ai_tells_analysis.data`.
+    """
     cols = ", ".join(ROW_COLUMNS)
-    return _df(
-        con,
-        f"SELECT {cols} FROM inferences ORDER BY reference_system_time",
-        ts_cols=("reference_system_time", "parsed_time"),
-    )
+    return _frame(con, f"SELECT {cols} FROM inferences")
 
 
-def provider_counts(con: sqlite3.Connection) -> pd.DataFrame:
-    """Per-provider row counts, failure counts, and accuracy."""
-    return _df(
-        con,
-        """
-        SELECT provider_family,
-               COUNT(*) AS n,
-               SUM(inference_failure) AS failures,
-               AVG(is_accurate) AS accuracy,
-               MIN(reference_system_time) AS first_ts,
-               MAX(reference_system_time) AS last_ts
-        FROM inferences
-        GROUP BY provider_family
-        ORDER BY n DESC, provider_family
-        """,
-        ts_cols=("first_ts", "last_ts"),
-    )
+def source_rows(source: str, *, parse_timestamps: bool = True) -> pd.DataFrame:
+    """One *source* DB (``"prod"`` or ``"dev"``) as a DataFrame, unfiltered.
 
+    The re-integration workstream characterizes the sources before the canonical
+    export exists, so it needs the raw rows too — read here rather than queried
+    in the experiment. No filtering is applied: this is the pre-filter view, and
+    the canonical scope rules live in :mod:`ai_tells_analysis.data`.
 
-def daily_counts(con: sqlite3.Connection) -> pd.DataFrame:
-    """Row counts per (day, provider), long format. ``day`` is a naive
-    midnight timestamp (UTC calendar day of the capture)."""
-    df = _df(
-        con,
-        """
-        SELECT date(reference_system_time) AS day, provider_family, COUNT(*) AS n
-        FROM inferences
-        GROUP BY 1, 2
-        ORDER BY 1, 2
-        """,
-    )
-    df["day"] = pd.to_datetime(df["day"])
-    return df
+    Pass ``parse_timestamps=False`` to keep ``reference_system_time`` as the raw
+    stored string, for checks that inspect the text itself (whether it carries a
+    fractional-seconds part) rather than the instant it denotes.
 
-
-def gaps(con: sqlite3.Connection, min_minutes: float = 90.0) -> pd.DataFrame:
-    """Gaps longer than ``min_minutes`` between consecutive rows of a provider.
-
-    Columns: provider_family, gap_start, gap_end, gap_minutes.
+    Raises ``ValueError`` for any source other than the two known ones.
     """
-    return _df(
-        con,
-        f"""
-        WITH ordered AS (
-            SELECT provider_family, reference_system_time,
-                   LAG(reference_system_time) OVER (
-                       PARTITION BY provider_family ORDER BY reference_system_time) AS prev
-            FROM inferences
-        )
-        SELECT provider_family, prev AS gap_start, reference_system_time AS gap_end,
-               (julianday(reference_system_time) - julianday(prev)) * 1440.0 AS gap_minutes
-        FROM ordered
-        WHERE prev IS NOT NULL
-          AND (julianday(reference_system_time) - julianday(prev)) * 1440.0 > {min_minutes}
-        ORDER BY gap_minutes DESC, provider_family, gap_start
-        """,
-        ts_cols=("gap_start", "gap_end"),
-    )
-
-
-def duplicate_keys(con: sqlite3.Connection) -> pd.DataFrame:
-    """(reference_system_time, provider_family) pairs appearing more than once."""
-    return _df(
-        con,
-        """
-        SELECT reference_system_time, provider_family, COUNT(*) AS n
-        FROM inferences
-        GROUP BY 1, 2 HAVING n > 1
-        ORDER BY reference_system_time, provider_family
-        """,
-        ts_cols=("reference_system_time",),
-    )
-
-
-def duplicate_images(con: sqlite3.Connection) -> pd.DataFrame:
-    """(provider_family, captured_image_filename) pairs appearing more than once.
-
-    A capture is classified once per provider, so this key is unique by design:
-    a repeat means the same provider inferred on the same image twice (e.g. a
-    retry written alongside the original). Complements :func:`duplicate_keys`,
-    which guards the (timestamp, provider) key instead.
-    """
-    return pd.read_sql(
-        """
-        SELECT provider_family, captured_image_filename, COUNT(*) AS n
-        FROM inferences
-        GROUP BY 1, 2 HAVING n > 1
-        ORDER BY n DESC, provider_family, captured_image_filename
-        """,
-        con,
-    )
-
-
-def integrity_counts(con: sqlite3.Connection) -> pd.DataFrame:
-    """Single-row frame of dataset-level integrity counters.
-
-    Columns: null_offsets (successful rows missing parsed_time/offset),
-    accuracy_mismatches (is_accurate disagrees with |offset| <= 5).
-    """
-    return pd.read_sql(
-        """
-        SELECT
-            COUNT(CASE WHEN inference_failure = 0
-                        AND (parsed_time IS NULL OR guessed_offset_minutes IS NULL)
-                       THEN 1 END) AS null_offsets,
-            COUNT(CASE WHEN is_accurate <> (ABS(guessed_offset_minutes) <= 5)
-                       THEN 1 END) AS accuracy_mismatches
-        FROM inferences
-        """,
-        con,
-    )
-
-
-def failure_counts(con: sqlite3.Connection) -> pd.DataFrame:
-    """Failed-inference counts per provider."""
-    return pd.read_sql(
-        """
-        SELECT provider_family, COUNT(*) AS failures
-        FROM inferences
-        WHERE inference_failure = 1
-        GROUP BY 1 ORDER BY failures DESC, provider_family
-        """,
-        con,
-    )
-
-
-def dropped_rows() -> pd.DataFrame:
-    """Raw rows excluded by the canonical filters, each labeled with its reason(s).
-
-    Delegates to :func:`ai_tells_analysis.db.dropped_rows` — one implementation
-    of the filter rules (four main providers; image reference required) shared
-    with the re-integration report. Columns: source_db, id, provider_family,
-    reference_system_time, time_guess, captured_image_filename, drop_reasons.
-    """
-    df = pd.DataFrame([dict(r) for r in db.dropped_rows()])
-    if not df.empty:
-        df["reference_system_time"] = pd.to_datetime(
-            df["reference_system_time"], utc=True, format="ISO8601")
-    return df
-
-
-def raw_counts() -> pd.DataFrame:
-    """Row counts of the two source DBs before filtering (source_db, n)."""
+    if source not in ("prod", "dev"):
+        raise ValueError(f"unknown source {source!r}; expected 'prod' or 'dev'")
     con = db._source_rows()
     try:
-        return pd.read_sql(
-            """
-            SELECT 'prod' AS source_db, COUNT(*) AS n
-            FROM prod.inference_results
-            UNION ALL
-            SELECT 'dev', COUNT(*) FROM dev.inference_results
-            ORDER BY source_db
-            """,
-            con,
-        )
+        df = pd.read_sql(f"SELECT * FROM {source}.inference_results", con)
     finally:
         con.close()
+    if parse_timestamps:
+        for col in TIMESTAMP_COLUMNS:
+            if col in df.columns:
+                df[col] = pd.to_datetime(df[col], utc=True, format="ISO8601")
+    return df

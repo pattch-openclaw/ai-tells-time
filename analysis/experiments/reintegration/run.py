@@ -15,6 +15,12 @@ Report generation follows the shared pattern: data collection produces a
 :func:`build_report` deterministically formats it into markdown via
 ``ai_tells_analysis.reporting``.
 
+This script contains no SQL. The source DBs are read as DataFrames by
+:func:`ai_tells_analysis.loader.source_rows`, and every check below is a pandas
+operation in :mod:`ai_tells_analysis.data` — including the canonical filter
+rules, which live in one place (:func:`ai_tells_analysis.data.in_canonical_scope`)
+shared with the export.
+
 Run:  uv run python -m experiments.reintegration.run [--write]
       (from the analysis/ directory)
 """
@@ -22,13 +28,12 @@ Run:  uv run python -m experiments.reintegration.run [--write]
 from __future__ import annotations
 
 import argparse
-import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
 
-from ai_tells_analysis import db, reporting
+from ai_tells_analysis import data, db, loader, reporting
 
 
 @dataclass
@@ -64,75 +69,71 @@ class ReintegrationStats:
 def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     """Run every inspection check and return the statistics snapshot.
 
-    Inspects the two *source* DBs through one read-only ATTACH connection —
-    this experiment characterizes what the export would produce, so it must
-    run before the canonical DB exists. The canonical filter rules come from
-    ``db._SELECT_CANONICAL`` (the same SQL the export uses), not re-implemented.
+    Reads the two *source* DBs as DataFrames — this experiment characterizes what
+    the export would produce, so it must run before the canonical DB exists.
+    The canonical filter rules come from :func:`ai_tells_analysis.data.in_canonical_scope`,
+    the same pandas predicate the export's scope is described by, not re-implemented.
     """
-    src = db._source_rows()
-    try:
-        # --- row accounting -------------------------------------------------
-        total_prod = src.execute("SELECT COUNT(*) FROM prod.inference_results").fetchone()[0]
-        total_dev = src.execute("SELECT COUNT(*) FROM dev.inference_results").fetchone()[0]
+    # --- read the sources as DataFrames ------------------------------------
+    prod = loader.source_rows("prod")
+    dev = loader.source_rows("dev")
+    # The timestamp-format check inspects the stored *text*, so it reads a copy
+    # with timestamps left unparsed.
+    raw = pd.concat(
+        [loader.source_rows(s, parse_timestamps=False).assign(source_db=s)
+         for s in ("prod", "dev")],
+        ignore_index=True,
+    )
+    both = pd.concat([prod.assign(source_db="prod"), dev.assign(source_db="dev")],
+                     ignore_index=True)
 
-        # --- provider inventory (canonical filter applied to the sources) ----
-        inventory = pd.read_sql(f"""
-            SELECT provider_family, COUNT(*) AS n,
-                   MIN(reference_system_time) AS first_ts,
-                   MAX(reference_system_time) AS last_ts,
-                   SUM(inference_failure) AS failures,
-                   ROUND(AVG(is_accurate), 4) AS accuracy
-            FROM ({db._SELECT_CANONICAL})
-            GROUP BY 1 ORDER BY n DESC, provider_family
-        """, src, params=db.MAIN_PROVIDERS)
-        unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
+    # --- row accounting -----------------------------------------------------
+    total_prod, total_dev = len(prod), len(dev)
 
-        # --- seam check -----------------------------------------------------
-        seam_overlap = src.execute("""
-            SELECT COUNT(*) FROM prod.inference_results p
-            JOIN dev.inference_results d
-              ON p.reference_system_time = d.reference_system_time
-             AND p.provider_family = d.provider_family
-        """).fetchone()[0]
+    # --- canonical scope applied to the sources -----------------------------
+    kept_df = data.canonical(both)
+    inventory = data.provider_inventory(kept_df)
+    unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
 
-        # --- timestamp format variants --------------------------------------
-        # "Lacking microseconds" = the stored string has no fractional part at
-        # all (the 5 rows PLAN.md §2 flags); sub-second-nonzero fractions are
-        # normal.
-        no_us = pd.read_sql("""
-            SELECT source_db, provider_family, reference_system_time AS ts_raw
-            FROM (
-                SELECT *, 'prod' AS source_db FROM prod.inference_results
-                UNION ALL
-                SELECT *, 'dev' AS source_db FROM dev.inference_results
-            )
-            WHERE reference_system_time NOT LIKE '%.%'
-            ORDER BY ts_raw
-        """, src)
+    # --- seam check ---------------------------------------------------------
+    seam_overlap = data.seam_overlap(prod, dev)
 
-        # --- image-reference integrity ---------------------------------------
-        n_image_refs = src.execute(
-            f"SELECT COUNT(DISTINCT captured_image_filename) FROM ({db._SELECT_CANONICAL})",
-            db.MAIN_PROVIDERS,
-        ).fetchone()[0]
-    finally:
-        src.close()
+    # --- timestamp format variants ------------------------------------------
+    # "Lacking microseconds" = the stored string has no fractional part at all
+    # (the 5 rows PLAN.md §2 flags); sub-second-nonzero fractions are normal.
+    no_us = data.timestamps_without_microseconds(raw)
 
-    # kept rows straight from the export's own counting path
+    # --- image-reference integrity -------------------------------------------
+    n_image_refs = data.distinct_image_refs(kept_df)
+
+    # kept rows: the count the export itself would produce, via its own path
     kept = db.canonical_row_count()
 
-    # --- dropped rows detail --------------------------------------------
-    # db.dropped_rows() mirrors the canonical filter rules and labels each
-    # excluded row with the rule(s) that removed it.
-    dropped = db.dropped_rows()
-    dropped_frame = pd.DataFrame([dict(r) for r in dropped])
+    # --- dropped rows detail -------------------------------------------------
+    # Same scope predicate, applied to explain every exclusion.
+    dropped_frame = both[~data.in_canonical_scope(both)].copy()
+    dropped_frame["drop_reasons"] = data.drop_reasons(dropped_frame)
+    dropped_frame = dropped_frame[
+        ["source_db", "id", "provider_family", "reference_system_time",
+         "time_guess", "captured_image_filename", "drop_reasons"]].copy()
+    # The report shows these as stored text: the timestamp keeps its ISO-8601
+    # form, and an absent image reference renders blank rather than as NaN.
+    dropped_frame["reference_system_time"] = (
+        dropped_frame["reference_system_time"].dt.strftime("%Y-%m-%dT%H:%M:%S") + "+00:00")
+    dropped_frame["captured_image_filename"] = (
+        dropped_frame["captured_image_filename"].fillna(""))
 
     # --- canonical DB export ----------------------------------------------
+    # The export writes the artifact; counting it back is a read of that
+    # artifact through the loader, not a query written here.
     exported, export_dest, export_rows = False, None, 0
     if write:
         export_dest = db.export_canonical_db(dest, write=True)
-        export_rows = sqlite3.connect(export_dest).execute(
-            f"SELECT COUNT(*) FROM {db.CANONICAL_TABLE}").fetchone()[0]
+        con = loader.connect(export_dest)
+        try:
+            export_rows = len(loader.rows(con))
+        finally:
+            con.close()
         exported = True
 
     return ReintegrationStats(
