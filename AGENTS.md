@@ -44,17 +44,22 @@ These exist; reach for them before writing anything new:
 | Need | Use | Not |
 |---|---|---|
 | SQLite connection / `inference_results` schema + indexes | `src.database.Database` (root) | hand-rolled `sqlite3.connect` + `CREATE TABLE` |
-| Canonical re-integrated dataset (read) | `stream_analysis.db.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
-| The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by the re-integration export (`--write`) | re-running re-integration in every experiment |
-| Raw SQL queries | `stream_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
-| Pandas slicing / derived frames | `stream_analysis.data` | ad-hoc DataFrame surgery per workstream |
+| Canonical re-integrated dataset (read) | `stream_analysis.loader.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
+| The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by `stream_analysis.db_writer.export_canonical_db()` (`--write`) | re-running re-integration in every experiment |
+| Where paths and scope constants live | `stream_analysis.paths` | hard-coded paths in an experiment |
+| Reading rows, and basic slices of them | `stream_analysis.loader` (`rows()`, `source_rows()`, counts/gaps/integrity) | inline SQL or ad-hoc DataFrame surgery per workstream |
+| Building the canonical artifact | `stream_analysis.db_writer` — the only module that writes | writing from an experiment |
 | Circular signed error, ±5-min accuracy, Wilson CI | `stream_analysis.metrics` | recomputing per workstream |
 | Chart styling / save-to-reports | `stream_analysis.plotting` | per-script matplotlib config |
 | Markdown report generation | `stream_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
 
-The layering is deliberate (reviewed in PR #58): **experiments → data layer → loader → SQL**.
-An experiment script should contain no SQL; if it needs new data, add a named function to
-`loader.py` first, then slice it in `data.py`.
+The layering is deliberate: **experiments → loader → rows**. An experiment script contains
+no SQL. SQL appears in exactly two places — `loader`'s row reads and `db_writer`'s one-off
+export, which must express the prod+dev union in SQL (an ATTACH + UNION ALL). Everything
+derived is pandas: basic slices (counts, gaps, duplicate and integrity checks) live in
+`loader`, and anything that computes a number about the stream's behaviour (error statistics,
+accuracy rates, confidence intervals) lives in `metrics`. If you need a new question answered,
+add a pandas function — do not add a query.
 
 ## Data layout (all under `analysis/data/`, git-ignored)
 

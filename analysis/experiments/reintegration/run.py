@@ -17,8 +17,8 @@ Report generation follows the shared pattern: data collection produces a
 
 This script contains no SQL. The source DBs are read as DataFrames by
 :func:`stream_analysis.loader.source_rows`, and every check below is a pandas
-operation in :mod:`stream_analysis.data` — including the canonical filter
-rules, which live in one place (:func:`stream_analysis.data.in_canonical_scope`)
+operation in :mod:`stream_analysis.loader` — including the canonical filter
+rules, which live in one place (:func:`stream_analysis.loader.in_canonical_scope`)
 shared with the export.
 
 Run:  uv run python -m experiments.reintegration.run [--write]
@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from stream_analysis import data, db, loader, reporting
+from stream_analysis import db_writer, loader, paths, reporting
 
 
 @dataclass
@@ -71,7 +71,7 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
 
     Reads the two *source* DBs as DataFrames — this experiment characterizes what
     the export would produce, so it must run before the canonical DB exists.
-    The canonical filter rules come from :func:`stream_analysis.data.in_canonical_scope`,
+    The canonical filter rules come from :func:`stream_analysis.loader.in_canonical_scope`,
     the same pandas predicate the export's scope is described by, not re-implemented.
     """
     # --- read the sources as DataFrames ------------------------------------
@@ -91,28 +91,28 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     total_prod, total_dev = len(prod), len(dev)
 
     # --- canonical scope applied to the sources -----------------------------
-    kept_df = data.canonical(both)
-    inventory = data.provider_inventory(kept_df)
-    unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
+    kept_df = loader.canonical(both)
+    inventory = loader.provider_inventory(kept_df)
+    unexpected = sorted(set(inventory["provider_family"]) - set(paths.MAIN_PROVIDERS))
 
     # --- seam check ---------------------------------------------------------
-    seam_overlap = data.seam_overlap(prod, dev)
+    seam_overlap = loader.seam_overlap(prod, dev)
 
     # --- timestamp format variants ------------------------------------------
     # "Lacking microseconds" = the stored string has no fractional part at all
     # (the 5 rows PLAN.md §2 flags); sub-second-nonzero fractions are normal.
-    no_us = data.timestamps_without_microseconds(raw)
+    no_us = loader.timestamps_without_microseconds(raw)
 
     # --- image-reference integrity -------------------------------------------
-    n_image_refs = data.distinct_image_refs(kept_df)
+    n_image_refs = loader.distinct_image_refs(kept_df)
 
     # kept rows: the count the export itself would produce, via its own path
-    kept = db.canonical_row_count()
+    kept = db_writer.canonical_row_count()
 
     # --- dropped rows detail -------------------------------------------------
     # Same scope predicate, applied to explain every exclusion.
-    dropped_frame = both[~data.in_canonical_scope(both)].copy()
-    dropped_frame["drop_reasons"] = data.drop_reasons(dropped_frame)
+    dropped_frame = both[~loader.in_canonical_scope(both)].copy()
+    dropped_frame["drop_reasons"] = loader.drop_reasons(dropped_frame)
     dropped_frame = dropped_frame[
         ["source_db", "id", "provider_family", "reference_system_time",
          "time_guess", "captured_image_filename", "drop_reasons"]].copy()
@@ -128,7 +128,7 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     # artifact through the loader, not a query written here.
     exported, export_dest, export_rows = False, None, 0
     if write:
-        export_dest = db.export_canonical_db(dest, write=True)
+        export_dest = db_writer.export_canonical_db(dest, write=True)
         con = loader.connect(export_dest)
         try:
             export_rows = len(loader.rows(con))
@@ -155,7 +155,7 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
 def _display_path(path: Path) -> str:
     """Path relative to analysis/ when inside it, absolute otherwise."""
     try:
-        return str(path.relative_to(db.ANALYSIS_DIR))
+        return str(path.relative_to(paths.ANALYSIS_DIR))
     except ValueError:
         return str(path)
 
@@ -211,7 +211,7 @@ def build_report(stats: ReintegrationStats) -> reporting.Report:
     else:
         report.paragraph(
             "Dry run: no DB written. Re-run with `--write` to export "
-            f"`{_display_path(db.CANONICAL_DB)}`"
+            f"`{_display_path(paths.CANONICAL_DB)}`"
         )
 
     report.heading("Verdict")
@@ -225,12 +225,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true",
                         help="export the canonical DB (default: dry run, report only)")
-    parser.add_argument("--dest", type=Path, default=db.CANONICAL_DB,
-                        help=f"canonical DB destination (default: {db.CANONICAL_DB})")
+    parser.add_argument("--dest", type=Path, default=paths.CANONICAL_DB,
+                        help=f"canonical DB destination (default: {paths.CANONICAL_DB})")
     args = parser.parse_args(argv)
 
     stats = collect_stats(write=args.write, dest=args.dest)
-    out = build_report(stats).write(db.REPORTS_DIR / "reintegration.md")
+    out = build_report(stats).write(paths.REPORTS_DIR / "reintegration.md")
 
     print(f"wrote {out}")
     print(f"kept {stats.kept:,} rows; dropped {stats.dropped:,}")

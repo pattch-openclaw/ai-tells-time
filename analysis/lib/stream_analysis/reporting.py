@@ -26,7 +26,7 @@ Typical use, in an experiment's ``run.py``::
         return report
 
     report = build_report(stats)
-    report.write(db.REPORTS_DIR / "data_quality.md")
+    report.write(paths.REPORTS_DIR / "data_quality.md")
 
 Values passed to :meth:`Report.stats` are formatted deterministically:
 ``int`` gets thousands separators, ``None`` renders as an em dash, and

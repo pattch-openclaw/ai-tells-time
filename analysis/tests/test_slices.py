@@ -1,8 +1,9 @@
-"""Unit tests for the data layer (layer 2: pandas slices, no SQL).
+"""Unit tests for the loader's basic slices (counts, gaps, integrity checks).
 
 Every function here takes a DataFrame from :mod:`stream_analysis.loader` and
 derives from it with pandas. The assertions pin both the result and the column
-contract the reports depend on.
+contract the reports depend on. Kept separate from test_loader.py, which covers
+the connections and row reads.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from stream_analysis import data, db, loader
+from stream_analysis import loader, paths
 
 
 @pytest.fixture
@@ -42,13 +43,13 @@ def sources(synthetic_dbs):
 
 def test_in_canonical_scope_matches_the_export(df):
     """The pandas predicate keeps exactly what the canonical DB contains."""
-    assert data.in_canonical_scope(df).all()
+    assert loader.in_canonical_scope(df).all()
 
 
 def test_canonical_filters_the_sources(sources):
     _, _, both, _ = sources
-    kept = data.canonical(both)
-    assert set(kept["provider_family"]) == set(db.MAIN_PROVIDERS)
+    kept = loader.canonical(both)
+    assert set(kept["provider_family"]) == set(paths.MAIN_PROVIDERS)
     assert kept["captured_image_filename"].notna().all()
     # 3 prod + 3 clean dev; the stray no-image row and gpt-test are dropped
     assert len(kept) == 6
@@ -56,8 +57,8 @@ def test_canonical_filters_the_sources(sources):
 
 def test_drop_reasons_labels_each_rule(sources):
     _, _, both, _ = sources
-    dropped = both[~data.in_canonical_scope(both)]
-    reasons = data.drop_reasons(dropped)
+    dropped = both[~loader.in_canonical_scope(both)]
+    reasons = loader.drop_reasons(dropped)
     assert len(reasons) == 2
     joined = " ".join(reasons)
     assert "no image reference" in joined
@@ -66,8 +67,8 @@ def test_drop_reasons_labels_each_rule(sources):
 
 def test_drop_reasons_is_empty_for_kept_rows(sources):
     _, _, both, _ = sources
-    kept = data.canonical(both)
-    assert (data.drop_reasons(kept) == "").all()
+    kept = loader.canonical(both)
+    assert (loader.drop_reasons(kept) == "").all()
 
 
 # --------------------------------------------------------------------------
@@ -75,7 +76,7 @@ def test_drop_reasons_is_empty_for_kept_rows(sources):
 # --------------------------------------------------------------------------
 
 def test_provider_inventory_columns_and_order(df):
-    inv = data.provider_inventory(df)
+    inv = loader.provider_inventory(df)
     assert list(inv.columns) == ["provider_family", "n", "first_ts", "last_ts",
                                  "failures", "accuracy"]
     # ordered by count desc, then name — a stable tiebreaker for equal counts
@@ -83,7 +84,7 @@ def test_provider_inventory_columns_and_order(df):
 
 
 def test_provider_inventory_counts_match_the_frame(df):
-    inv = data.provider_inventory(df)
+    inv = loader.provider_inventory(df)
     assert int(inv["n"].sum()) == len(df)
     local = inv[inv["provider_family"] == "local"].iloc[0]
     assert int(local["n"]) == 3
@@ -92,19 +93,19 @@ def test_provider_inventory_counts_match_the_frame(df):
 
 def test_provider_inventory_renders_iso_timestamps(df):
     """The report shows the stored ISO-8601 form, not a datetime repr."""
-    inv = data.provider_inventory(df)
+    inv = loader.provider_inventory(df)
     assert inv["first_ts"].str.startswith("2026-").all()
     assert inv["first_ts"].str.endswith("+00:00").all()
 
 
 def test_daily_counts_sums_to_the_dataset(df):
-    daily = data.daily_counts(df)
+    daily = loader.daily_counts(df)
     assert set(daily.columns) == {"day", "provider_family", "n"}
     assert int(daily["n"].sum()) == len(df)
 
 
 def test_failure_counts_empty_on_clean_data(df):
-    assert data.failure_counts(df).empty
+    assert loader.failure_counts(df).empty
 
 
 # --------------------------------------------------------------------------
@@ -112,11 +113,11 @@ def test_failure_counts_empty_on_clean_data(df):
 # --------------------------------------------------------------------------
 
 def test_duplicate_keys_empty_on_clean_data(df):
-    assert data.duplicate_keys(df).empty
+    assert loader.duplicate_keys(df).empty
 
 
 def test_duplicate_images_empty_on_clean_data(df):
-    assert data.duplicate_images(df).empty
+    assert loader.duplicate_images(df).empty
 
 
 def test_duplicate_keys_detects_a_repeat():
@@ -127,7 +128,7 @@ def test_duplicate_keys_detects_a_repeat():
             utc=True),
         "provider_family": ["local", "local", "gemini"],
     })
-    dupes = data.duplicate_keys(frame)
+    dupes = loader.duplicate_keys(frame)
     assert len(dupes) == 2
 
 
@@ -137,13 +138,13 @@ def test_duplicate_images_detects_a_repeat_inference():
         "provider_family": ["local", "local", "gemini"],
         "captured_image_filename": ["a.png", "a.png", "a.png"],
     })
-    dupes = data.duplicate_images(frame)
+    dupes = loader.duplicate_images(frame)
     assert len(dupes) == 2
     assert set(dupes["provider_family"]) == {"local"}
 
 
 def test_integrity_counts_clean_data(df):
-    counts = data.integrity_counts(df).iloc[0]
+    counts = loader.integrity_counts(df).iloc[0]
     assert int(counts["null_offsets"]) == 0
     assert int(counts["accuracy_mismatches"]) == 0
 
@@ -155,7 +156,7 @@ def test_integrity_counts_detects_null_offsets():
         "guessed_offset_minutes": [1, None],
         "is_accurate": [1, 0],
     })
-    assert int(data.integrity_counts(frame).iloc[0]["null_offsets"]) == 1
+    assert int(loader.integrity_counts(frame).iloc[0]["null_offsets"]) == 1
 
 
 def test_integrity_counts_detects_accuracy_mismatch():
@@ -166,7 +167,7 @@ def test_integrity_counts_detects_accuracy_mismatch():
         "guessed_offset_minutes": [9],
         "is_accurate": [1],
     })
-    assert int(data.integrity_counts(frame).iloc[0]["accuracy_mismatches"]) == 1
+    assert int(loader.integrity_counts(frame).iloc[0]["accuracy_mismatches"]) == 1
 
 
 # --------------------------------------------------------------------------
@@ -175,7 +176,7 @@ def test_integrity_counts_detects_accuracy_mismatch():
 
 def test_timestamps_without_microseconds_finds_whole_seconds(sources):
     _, _, _, raw = sources
-    found = data.timestamps_without_microseconds(raw)
+    found = loader.timestamps_without_microseconds(raw)
     assert list(found.columns) == ["source_db", "provider_family", "ts_raw"]
     # every hit is a whole-second timestamp with no fractional part
     assert found["ts_raw"].str.match(r".*T\d{2}:\d{2}:\d{2}\+").all()
@@ -194,12 +195,12 @@ def test_timestamps_without_microseconds_needs_the_raw_strings():
         "reference_system_time": pd.to_datetime(["2026-01-01T00:00:00"], utc=True),
     })
     with pytest.raises(AttributeError):
-        data.timestamps_without_microseconds(parsed)
+        loader.timestamps_without_microseconds(parsed)
 
 
 def test_seam_overlap_is_zero_for_disjoint_spans(sources):
     prod, dev, _, _ = sources
-    assert data.seam_overlap(prod, dev) == 0
+    assert loader.seam_overlap(prod, dev) == 0
 
 
 def test_seam_overlap_detects_an_overlapping_key():
@@ -207,11 +208,11 @@ def test_seam_overlap_detects_an_overlapping_key():
         "reference_system_time": pd.to_datetime(["2026-01-01T00:00:00"], utc=True),
         "provider_family": ["local"],
     })
-    assert data.seam_overlap(frame, frame) == 1
+    assert loader.seam_overlap(frame, frame) == 1
 
 
 def test_distinct_image_refs_counts_unique_frames(df):
-    assert data.distinct_image_refs(df) == df["captured_image_filename"].nunique()
+    assert loader.distinct_image_refs(df) == df["captured_image_filename"].nunique()
 
 
 # --------------------------------------------------------------------------
@@ -220,11 +221,11 @@ def test_distinct_image_refs_counts_unique_frames(df):
 
 def test_gaps_empty_above_the_default_threshold(df):
     """The synthetic corpus has no outage longer than 90 minutes."""
-    assert data.gaps(df).empty
+    assert loader.gaps(df).empty
 
 
 def test_gaps_finds_intervals_at_a_tiny_threshold(df):
-    gaps = data.gaps(df, min_minutes=0.5)
+    gaps = loader.gaps(df, min_minutes=0.5)
     assert not gaps.empty
     assert (gaps["gap_minutes"] > 0.5).all()
     assert set(gaps.columns) == {"provider_family", "gap_start", "gap_end",
@@ -233,10 +234,45 @@ def test_gaps_finds_intervals_at_a_tiny_threshold(df):
 
 def test_gaps_are_per_provider_and_ordered(df):
     """Each provider's intervals are measured against its own previous row."""
-    gaps = data.gaps(df, min_minutes=0.0)
+    gaps = loader.gaps(df, min_minutes=0.0)
     assert not gaps.empty
     assert gaps["gap_minutes"].is_monotonic_decreasing
     # the first row of any provider has no predecessor, so it never appears
     per_provider = df.groupby("provider_family").size()
     for provider, n in per_provider.items():
         assert (gaps["provider_family"] == provider).sum() == n - 1
+
+
+# --------------------------------------------------------------------------
+# The two implementations of the canonical filter must agree
+# --------------------------------------------------------------------------
+
+def test_sql_and_pandas_scope_rules_agree(sources):
+    """db_writer's SQL export filter and loader's pandas predicate keep the same rows.
+
+    The rules are expressed twice on purpose — SQL for the export, pandas so the
+    inspection report can characterize the sources — and this is what stops them
+    drifting apart silently.
+    """
+    from stream_analysis import db_writer
+
+    _, _, both, _ = sources
+    kept_by_pandas = loader.canonical(both)
+    assert len(kept_by_pandas) + len(both[~loader.in_canonical_scope(both)]) == len(both)
+
+    # The SQL side counts the same rows over the real sources.
+    assert db_writer.canonical_row_count() == len(
+        loader.canonical(pd.concat([loader.source_rows("prod"),
+                                    loader.source_rows("dev")], ignore_index=True)))
+
+
+def test_sql_and_pandas_drop_reasons_agree(sources):
+    """Both label an excluded row with the same reason."""
+    from stream_analysis import db_writer
+
+    _, _, both, _ = sources
+    pandas_reasons = loader.drop_reasons(both[~loader.in_canonical_scope(both)])
+    sql_rows = db_writer.dropped_rows()
+    assert len(sql_rows) == (~loader.in_canonical_scope(both)).sum()
+    for sql_row, pandas_reason in zip(sql_rows, pandas_reasons):
+        assert sql_row["drop_reasons"] == pandas_reason

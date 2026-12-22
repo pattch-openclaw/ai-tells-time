@@ -2,7 +2,7 @@
 
 The loader reads; it does not analyze. These tests cover the two reads it
 exposes and the column/dtype contract they guarantee — every derived slice is
-tested against ``stream_analysis.data`` in test_data.py.
+tested against ``stream_analysis.loader`` slices in test_slices.py.
 
 Run from the analysis/ directory:
     .venv/bin/python -m pytest tests/test_loader.py
