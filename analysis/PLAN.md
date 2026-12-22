@@ -160,8 +160,10 @@ Layout:
 analysis/
   src/ai_tells_analysis/
     __init__.py
-    db.py          # SQLite connections, schema constants, canonical loader for the
-                   # re-integrated dataset — every experiment starts here
+    db.py          # SQLite connections, schema constants, and the one-off canonical
+                   # export — the only module that writes SQL beyond row reads
+    loader.py      # reads rows into DataFrames (rows(), source_rows()) — no aggregates
+    data.py        # every slice: pandas operations on those frames, never SQL
     metrics.py     # shared metric definitions: circular signed error (12-hour clock
                    # face), ±5-min accuracy flag, Wilson confidence intervals
     plotting.py    # consistent chart styling; save-to-reports convention
@@ -179,6 +181,11 @@ Rules:
 - Experiments import from `ai_tells_analysis` only; no cross-experiment imports.
   Each experiment is independently runnable and idempotent (re-running regenerates its
   outputs deterministically from `data/ingest/`).
+- **Data loaded is always sliced with pandas DataFrames** (decided in PR #63). SQL lives in
+  `db.py` (connections + the one-off export) and in the loader's two row reads; every count,
+  group-by, join, or comparison is a pandas operation in `data.py`. No experiment script
+  contains SQL. Rationale and the failure modes that produced this rule: `AGENTS.md`
+  §"Data access".
 - Interpretation lives in each experiment's `notes.md`, next to the code that produced it.
 - Charts are saved as PNGs into `analysis/reports/` by the plotting layer; markdown reports
   reference them by relative path. Reports and charts are **committed** so results can be
