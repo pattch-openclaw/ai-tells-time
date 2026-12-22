@@ -261,7 +261,7 @@ def test_sql_and_pandas_scope_rules_agree(sources):
     assert len(kept_by_pandas) + len(both[~loader.in_canonical_scope(both)]) == len(both)
 
     # The SQL side counts the same rows over the real sources.
-    assert db_writer.canonical_row_count() == len(
+    assert loader.canonical_row_count() == len(
         loader.canonical(pd.concat([loader.source_rows("prod"),
                                     loader.source_rows("dev")], ignore_index=True)))
 
