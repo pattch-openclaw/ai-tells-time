@@ -1,4 +1,8 @@
-"""Unit tests for the loader layer (layer 1: basic SQL -> DataFrames).
+"""Unit tests for the loader layer (layer 1: read rows -> DataFrames).
+
+The loader reads; it does not analyze. These tests cover the two reads it
+exposes and the column/dtype contract they guarantee — every derived slice is
+tested against ``ai_tells_analysis.data`` in test_data.py.
 
 Run from the analysis/ directory:
     .venv/bin/python -m pytest tests/test_loader.py
@@ -24,8 +28,6 @@ def test_rows_returns_full_canonical_dataset(con, synthetic_dbs):
     assert set(df["provider_family"]) == expected["providers"]
     # stable column contract
     assert list(df.columns) == loader.ROW_COLUMNS
-    # ordered by time
-    assert df["reference_system_time"].is_monotonic_increasing
 
 
 def test_rows_drops_stray_and_wrong_provider(con, synthetic_dbs):
@@ -35,75 +37,43 @@ def test_rows_drops_stray_and_wrong_provider(con, synthetic_dbs):
     assert "gpt-test" not in set(df["provider_family"])
 
 
-def test_provider_counts(con, synthetic_dbs):
-    df = loader.provider_counts(con)
-    assert set(df["provider_family"]) == {"local", "gemini", "openai", "claude"}
-    # local has 3 rows in the synthetic set (2 prod + 1 dev)
-    local = df[df["provider_family"] == "local"].iloc[0]
-    assert int(local["n"]) == 3
-    assert int(local["failures"]) == 0
+def test_rows_parses_timestamps_to_utc(con):
+    """Timestamp columns arrive tz-aware, so slicing never re-parses strings."""
+    df = loader.rows(con)
+    for col in loader.TIMESTAMP_COLUMNS:
+        assert str(df[col].dtype) == "datetime64[us, UTC]"
 
 
-def test_daily_counts(con, synthetic_dbs):
-    df = loader.daily_counts(con)
-    assert set(df.columns) == {"day", "provider_family", "n"}
-    assert df["n"].sum() == len(loader.rows(con))
+def test_rows_is_the_only_read_the_experiments_need(con, synthetic_dbs):
+    """One frame carries every column the data layer slices on."""
+    df = loader.rows(con)
+    needed = {"reference_system_time", "provider_family", "inference_failure",
+              "is_accurate", "parsed_time", "guessed_offset_minutes",
+              "captured_image_filename"}
+    assert needed <= set(df.columns)
 
 
-def test_gaps_finds_large_gap(con, synthetic_dbs):
-    # Synthetic data has no gap > 90 min, so the default threshold finds none.
-    assert loader.gaps(con).empty
-    # A tiny threshold surfaces the between-row intervals instead.
-    gaps = loader.gaps(con, min_minutes=0.5)
-    assert not gaps.empty
-    assert (gaps["gap_minutes"] > 0.5).all()
-    assert set(gaps.columns) == {"provider_family", "gap_start", "gap_end", "gap_minutes"}
+def test_source_rows_reads_each_source_unfiltered(synthetic_dbs):
+    """The pre-filter view the re-integration workstream characterizes."""
+    _, expected = synthetic_dbs
+    prod = loader.source_rows("prod")
+    dev = loader.source_rows("dev")
+    assert len(prod) + len(dev) == expected["kept"] + expected["dropped"]
+    # no canonical filtering applied: the stray row and wrong provider survive
+    combined = pd.concat([prod, dev])
+    assert "gpt-test" in set(combined["provider_family"])
 
 
-def test_duplicate_keys_empty_on_clean_data(con, synthetic_dbs):
-    assert loader.duplicate_keys(con).empty
+def test_source_rows_can_keep_raw_timestamp_strings(synthetic_dbs):
+    """parse_timestamps=False preserves the stored text for format checks."""
+    raw = loader.source_rows("dev", parse_timestamps=False)
+    parsed = loader.source_rows("dev")
+    assert not str(raw["reference_system_time"].dtype).startswith("datetime64")
+    assert str(parsed["reference_system_time"].dtype).startswith("datetime64")
+    # the raw values are still the stored ISO-8601 strings
+    assert raw["reference_system_time"].str.match(r"\d{4}-\d{2}-\d{2}T").all()
 
 
-def test_duplicate_images_empty_on_clean_data(con, synthetic_dbs):
-    assert loader.duplicate_images(con).empty
-
-
-def test_duplicate_images_detects_repeat_inference():
-    # The synthetic corpus is clean; build a minimal connection to exercise
-    # the detection path directly.
-    import sqlite3
-
-    con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE inferences "
-                "(provider_family TEXT, captured_image_filename TEXT)")
-    con.executemany("INSERT INTO inferences VALUES (?, ?)", [
-        ("local", "a.png"), ("local", "a.png"), ("gemini", "a.png"),
-    ])
-    df = loader.duplicate_images(con)
-    assert len(df) == 1
-    assert df.iloc[0]["provider_family"] == "local"
-    assert int(df.iloc[0]["n"]) == 2
-
-
-def test_integrity_counts(con, synthetic_dbs):
-    df = loader.integrity_counts(con)
-    assert int(df.iloc[0]["null_offsets"]) == 0
-    assert int(df.iloc[0]["accuracy_mismatches"]) == 0
-
-
-def test_failure_counts(con, synthetic_dbs):
-    # No failures in the synthetic set.
-    assert loader.failure_counts(con).empty
-
-
-def test_dropped_rows_labels_reasons(synthetic_dbs):
-    df = loader.dropped_rows()
-    assert len(df) == 2
-    reasons = set(df["drop_reasons"])
-    assert any("no image reference" in r for r in reasons)
-    assert any("provider not in main four" in r for r in reasons)
-
-
-def test_raw_counts(synthetic_dbs):
-    df = loader.raw_counts()
-    assert dict(zip(df["source_db"], df["n"])) == {"prod": 3, "dev": 5}
+def test_source_rows_rejects_unknown_source(synthetic_dbs):
+    with pytest.raises(ValueError, match="expected 'prod' or 'dev'"):
+        loader.source_rows("staging")
