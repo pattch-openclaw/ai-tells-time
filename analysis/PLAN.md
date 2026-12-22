@@ -70,53 +70,54 @@ Data facts established during ingestion:
   - image-reference integrity across both DBs.
 - Filter rule: keep only `local`, `gemini`, `openai`, `claude`; drop anything else.
 - Deliverable: re-integrated dataset under `analysis/data/ingest/` +
-  `analysis/reports/00_reintegration.md` inspection log.
+  `analysis/reports/reintegration.md` inspection log.
 
 ### WS1 — EDA & data quality report
 - Coverage: rows/day histogram vs expected cadence (1,440 local + 288×3 external); identify
   sub-hour gaps inside the prod window.
 - Anomalies: timestamp format variants, duplicate timestamps, NULL offsets on successful
   rows, image-reference integrity.
-- Deliverable: `analysis/reports/01_data_quality.md` + gap table.
+- Deliverable: `analysis/reports/data_quality.md` + gap table.
 
 ### WS2 — Model leaderboard
 - Per provider (and per provider × time bucket, since models were swapped undetectably):
   n, accuracy (±5 min) with Wilson confidence intervals, mean/median absolute offset,
   within-1-min / within-2-min rates.
-- Deliverable: `analysis/reports/02_leaderboard.md` + charts.
+- Deliverable: `analysis/reports/leaderboard.md` + charts.
 
 ### WS3 — Error structure
 - Circular signed-error histograms per provider (clock-face polar plot + linear unwrap).
 - Attractor analysis: do models cluster on stereotyped times (10:10, 12:00, :30, …)?
 - Offset autocorrelation: do consecutive guesses share the same error (systematic
   misreading vs random noise)?
-- Deliverable: `analysis/reports/03_error_structure.md`.
+- Deliverable: `analysis/reports/error_structure.md`.
 
 ### WS4 — Failure & guess-text taxonomy
 - All `inference_failure` rows in the prod window: what did the raw `time_guess` contain?
 - Text mining of `time_guess` across all rows: format compliance, refusals, verbose
   answers, repeated identical guesses.
-- Deliverable: `analysis/reports/04_failure_taxonomy.md`.
+- Deliverable: `analysis/reports/failure_taxonomy.md`.
 
 ### WS5 — Temporal effects
 - Accuracy/offset by hour-of-day in **PST** (stream-local time; glare/lighting hypothesis),
   day-of-week, and **full-run drift**: weekly rolling accuracy across the entire
   re-integrated span (Aug 7 → Oct 26) — do the models degrade, improve, or hold over
   the ~12-week run? The Aug 30 – Sep 5 outage gap sits mid-timeline.
-- Deliverable: `analysis/reports/05_temporal.md`.
+- Deliverable: `analysis/reports/temporal.md`.
 
 ### WS6 — Frame-level analysis (optional, depends on WS3/WS4 findings)
 - Selectively extract frames for interesting rows only (e.g., all failures, worst offsets,
   attractor hits) from the zip without full unpacking.
 - Characterize conditions (glare, angle, hand position) behind systematic errors.
-- Deliverable: `analysis/reports/06_frames.md` + extracted-frame gallery (git-ignored).
+- Deliverable: `analysis/reports/frames.md` + extracted-frame gallery (git-ignored).
 
 ### Reporting
 - Each workstream writes markdown + PNG charts to `analysis/reports/` (see §4.1 for the
   structure; committed to the repo so results are shareable without running anything).
 - A final `analysis/reports/SUMMARY.md` aggregates findings.
 - All analysis is reproducible from `analysis/data/ingest/` via the experiment scripts
-  under `analysis/experiments/` (see §4.1); dependencies pinned in `analysis/requirements.txt`.
+  under `analysis/experiments/` (see §4.1); dependencies declared in `analysis/pyproject.toml`
+  and installed as an editable package (`uv pip install -e analysis/ -e .`).
 
 ## 4. Tooling & layout
 
@@ -125,16 +126,16 @@ analysis/
   PLAN.md            <- this file
   README.md          <- data-store rules
   ingest.py          <- backup -> validated working copies + manifest
-  requirements.txt   <- gdown, pandas, duckdb, matplotlib
-  .venv/             <- uv-managed Python 3.12 env (git-ignored)
+  pyproject.toml     <- package metadata + dependencies (editable install)
+  .venv is at the repo root (uv workspace); see root SETUP.md
   data/              <- git-ignored (backup/, ingest/, images/)
   src/ai_tells_analysis/   <- shared library package (§4.1)
   experiments/       <- one directory per workstream (§4.1)
   reports/           <- generated markdown + PNG charts, committed (§4.1)
 ```
 
-Conventions: `data/backup/` is read-only; scripts read `data/ingest/`; DuckDB queries
-SQLite directly (no conversion); PST for stream-local time display, UTC for storage.
+Conventions: `data/backup/` is read-only; scripts read `data/ingest/`; analysis code
+queries SQLite directly (no conversion); PST for stream-local time display, UTC for storage.
 
 ### 4.1 Analysis structure: experiments, not notebooks
 
@@ -159,18 +160,19 @@ Layout:
 analysis/
   src/ai_tells_analysis/
     __init__.py
-    db.py          # DuckDB connections, schema constants, canonical loader for the
+    db.py          # SQLite connections, schema constants, canonical loader for the
                    # re-integrated dataset — every experiment starts here
     metrics.py     # shared metric definitions: circular signed error (12-hour clock
                    # face), ±5-min accuracy flag, Wilson confidence intervals
     plotting.py    # consistent chart styling; save-to-reports convention
+    reporting.py   # markdown report builder (mdformat-normalized, deterministic)
   experiments/
-    ws0_reintegration/
-      run.py       # entry point: analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+    reintegration/
+      run.py       # entry point: uv run python -m experiments.reintegration.run (from analysis/)
       notes.md     # findings written as the work happens (the "markdown cells")
-    ws1_data_quality/   # same shape: run.py + notes.md
-    ...                  # one directory per workstream WS0–WS6
-  reports/         # generated output: NN_<workstream>.md + *.png, committed to the repo
+    data_quality/        # same shape: run.py + notes.md
+    ...                  # one directory per workstream, named for the work (not a number)
+  reports/         # generated output: <name>.md + *.png (named for content), committed
 ```
 
 Rules:
@@ -181,8 +183,8 @@ Rules:
 - Charts are saved as PNGs into `analysis/reports/` by the plotting layer; markdown reports
   reference them by relative path. Reports and charts are **committed** so results can be
   shared by pointing at the repo — no setup required to read them.
-- A top-level runner (e.g. `analysis/run_all.py` or a Makefile target) executes WS0→WS5
-  in order and fails fast on the first error.
+- A top-level runner (e.g. `analysis/run_all.py` or a Makefile target) executes the
+  workstreams in order and fails fast on the first error.
 - **Notebook export is an end-stage rendering step, not an authoring format.** Once the
   experiments are stable, a small export script (jupytext or nbformat) can assemble them
   into a single shareable `analysis.ipynb` with reports' markdown and chart PNGs embedded.

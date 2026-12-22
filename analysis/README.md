@@ -11,7 +11,7 @@ analysis/
                    #   dev_inference.db, prod_inference.db, images.zip
     ingest/        # validated working copies produced by ingest.py
     images/        # unzipped clock captures (optional)
-  src/ai_tells_analysis/  # shared library: db.py, metrics.py, plotting.py
+  src/ai_tells_analysis/  # shared library: db.py, metrics.py, plotting.py, reporting.py
   experiments/     # one directory per workstream (run.py + notes.md)
   reports/         # generated markdown + PNG charts (committed, shareable)
   ingest.py        # copy + validate backup into data/ingest/
@@ -24,7 +24,7 @@ optional end-stage rendering step.
 Rules:
 - `data/backup/` is the untouched backup — analysis scripts only ever read from `data/ingest/`.
 - **Analysis scope (revised 2026-12-15): `prod_inference.db` + `dev_inference.db`,
-  re-integrated via WS0 (see PLAN.md).** After the Aug 30 outage the script was
+  re-integrated — see `analysis/PLAN.md`, "Data re-integration".** After the Aug 30 outage the script was
   restarted writing to the dev DB in error, so dev holds real stream data for
   Sep 5 – Oct 26. Only the four main providers (local/gemini/openai/claude) are
   integrated; test providers are excluded.
@@ -36,14 +36,35 @@ Rules:
 
 ## Usage
 
+The analysis package is a member of the repo's **uv workspace** (see the root
+`pyproject.toml` / `SETUP.md`). One command installs everything — the root
+pipeline package and this one — into a single `.venv` at the repo root, with
+versions pinned by the root `uv.lock`:
+
 ```bash
-# one-time setup
-uv venv analysis/.venv --python 3.12
-uv pip install --python analysis/.venv/bin/python -r analysis/requirements.txt
+# one-time setup (from the repo root)
+uv sync --all-packages
 
-# ingest the backup (after placing files in data/backup/)
-analysis/.venv/bin/python analysis/ingest.py
+# ingest the backup (after placing files in analysis/data/backup/)
+uv run python analysis/ingest.py
 
-# run a workstream experiment (once experiments exist; see PLAN.md §3/§4.1)
-analysis/.venv/bin/python -m experiments.ws0_reintegration.run
+# one-off: re-integrate and export the canonical DB (dry run by default;
+# --write performs the export to analysis/data/ingest/canonical_inference.db)
+uv run python -m experiments.reintegration.run --write   # from analysis/
+
+# run a workstream experiment (from the analysis/ directory)
+uv run python -m experiments.reintegration.run
+
+# or run everything in order, fail-fast (PLAN.md §5), from the repo root
+uv run python analysis/run_all.py
 ```
+
+Because the workspace install puts `ai_tells_analysis` and the repo's `src`
+package on the venv's path, experiment scripts import them normally — no
+`sys.path` manipulation anywhere. Dependencies are declared in
+`analysis/pyproject.toml` and pinned in `uv.lock` (`uv lock` regenerates the
+lockfile; never hand-edit it).
+
+Generated reports and charts land in `analysis/reports/` and are committed.
+Matplotlib's config dir is redirected to `analysis/.mplconfig/` (git-ignored)
+via `MPLCONFIGDIR` because the host's `~/.config` is not writable.

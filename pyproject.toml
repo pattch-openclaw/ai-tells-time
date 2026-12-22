@@ -32,6 +32,9 @@ packages = ["src"]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.uv.workspace]
+members = ["analysis"]
+
 [dependency-groups]
 dev = [
     "pytest-asyncio>=1.4.0",

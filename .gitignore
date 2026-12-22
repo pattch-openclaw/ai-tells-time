@@ -43,6 +43,7 @@ data/*.db-wal
 # Data analysis project (backup data + derived artifacts, never committed)
 analysis/data/
 analysis/.venv/
+analysis/.mplconfig/
 
 # OBS scene collections (optional - can be gitignored if large)
 # obs-assets/
@@ -61,3 +62,4 @@ htmlcov/
 
 
 ```
+.mplconfig/

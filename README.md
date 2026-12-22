@@ -33,7 +33,7 @@ broadcast.
   with embedded ground truth (`reference_system_time`) and a ±5-minute accuracy flag
 - After the Aug 30 outage the pipeline was restarted **writing to the dev database in
   error**; it holds the Sep 5 – Oct 26 results (~117k rows). The analysis re-integrates
-  both databases into a single timeline (see `analysis/PLAN.md`, WS0)
+  both databases into a single timeline (see `analysis/PLAN.md`, data re-integration)
 - **Four models**, tracked separately:
 
 | Model | Provider | Cadence | Rows | Preliminary accuracy (±5 min) |
@@ -44,7 +44,7 @@ broadcast.
 | gpt-4o-mini | OpenAI | every 5 min | 6,672 | ~5% |
 
 Preliminary numbers from informal queries — row counts and accuracies above cover the
-prod window only; the re-integrated dataset (WS0) will supersede them. The formal
+prod window only; the re-integrated dataset will supersede them. The formal
 analysis (confidence intervals, error distributions, failure taxonomy) lives in
 `analysis/` (plan: `analysis/PLAN.md`).
 
@@ -105,7 +105,7 @@ Architecture summary — all code preserved as-is:
 ### Running the pipeline locally (for reproduction)
 
 ```bash
-uv sync
+uv sync --all-packages   # workspace: root pipeline + analysis/ package
 
 # Configuration: ~/.config/ai-tells-time/.env (see .env.example / ENVIRONMENT.md)
 # Requires OBS WebSocket credentials; API keys per provider you enable.
@@ -175,7 +175,7 @@ The stream is permanently off, so the old two-tier workflow (feature → `dev` �
 to `main`, because `main` rode a live broadcast) is **retired**:
 
 1. Branch from `main`: `git checkout -b feature/your-thing origin/main`
-2. `uv sync && uv run pytest`
+2. `uv sync --all-packages && uv run pytest`
 3. Push, open a PR against `main`, merge after review.
 
 The `dev` branch is retired and no longer updated. The GitHub Actions deploy workflow

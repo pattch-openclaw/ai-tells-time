@@ -1,5 +1,9 @@
 # Contributing to ai-tells-time
 
+> **AI agents:** read [`AGENTS.md`](AGENTS.md) first — it covers the uv workspace setup,
+> which existing libraries to reuse (database, loader, data layer, metrics), and the
+> analysis conventions that have been reviewed and settled.
+
 ## Where development happens
 
 The stream has been permanently turned down, so the active development area is the data
@@ -19,7 +23,7 @@ no stream-impact caveats.
    ```
 2. Sync dependencies and run tests:
    ```bash
-   uv sync
+   uv sync --all-packages
    uv run pytest
    ```
 3. Push and open a PR against `main`; merge after review.
