@@ -1,3 +1,0 @@
-# Dependencies are declared in analysis/pyproject.toml and installed via:
-#   uv pip install --python analysis/.venv/bin/python -e analysis/ -e .
-# This file is kept only as a pointer; do not add dependencies here.

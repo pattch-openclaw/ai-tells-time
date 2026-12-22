@@ -62,7 +62,8 @@ uv run python analysis/run_all.py
 Because the workspace install puts `ai_tells_analysis` and the repo's `src`
 package on the venv's path, experiment scripts import them normally — no
 `sys.path` manipulation anywhere. Dependencies are declared in
-`analysis/pyproject.toml`; `analysis/requirements.txt` is kept only as a pointer.
+`analysis/pyproject.toml` and pinned in `uv.lock` (`uv lock` regenerates the
+lockfile; never hand-edit it).
 
 Generated reports and charts land in `analysis/reports/` and are committed.
 Matplotlib's config dir is redirected to `analysis/.mplconfig/` (git-ignored)
