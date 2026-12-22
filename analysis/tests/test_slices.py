@@ -516,3 +516,59 @@ def test_invalid_rows_empty_when_no_degenerate(df):
     clean = pd.DataFrame({"frame": ["x.png"], "mean": [100.0], "std": [45.0],
                           "frac_white": [0.0], "frac_black": [0.0]})
     assert loader.invalid_rows(df, clean).empty
+
+
+# --------------------------------------------------------------------------
+# Statistical metrics (scipy-backed)
+# --------------------------------------------------------------------------
+
+def test_wilson_interval_matches_scipy():
+    """The interval is scipy's Wilson score, not a hand-rolled formula."""
+    from scipy import stats
+
+    for k, n in [(0, 10), (5, 10), (45, 100), (99, 100), (86000, 170989)]:
+        low, high = metrics.wilson_interval(k, n)
+        ci = stats.binomtest(k, n).proportion_ci(method="wilson")
+        assert low == pytest.approx(ci.low, abs=1e-12)
+        assert high == pytest.approx(ci.high, abs=1e-12)
+
+
+def test_wilson_interval_handles_extremes():
+    """Proportions at 0 and 1 stay in range — the reason Wilson is used at all."""
+    low, high = metrics.wilson_interval(0, 10)
+    assert low == 0.0
+    assert 0.0 < high < 1.0          # not the naive (-0.07, 0.07)
+
+    low, high = metrics.wilson_interval(100, 100)
+    assert high == 1.0
+    assert 0.9 < low < 1.0
+
+
+def test_wilson_interval_zero_denominator():
+    """n=0 has no information; NaN rather than a division by zero."""
+    low, high = metrics.wilson_interval(0, 0)
+    assert np.isnan(low) and np.isnan(high)
+
+
+def test_offset_stats_empty_input():
+    stats_out = metrics.offset_stats(pd.Series([], dtype=float))
+    assert stats_out["n"] == 0
+    assert all(np.isnan(v) for k, v in stats_out.items() if k != "n")
+
+
+def test_error_stats_by_provider_is_vectorized(df):
+    """Same numbers as a per-provider loop, computed with pandas aggregations."""
+    ok = metrics.with_signed_error(metrics.successes(df))
+    vectorized = metrics.error_stats_by_provider(df).sort_index()
+
+    rows = []
+    for provider, grp in ok.groupby("provider_family"):
+        s = metrics.offset_stats(grp["signed_error"])
+        s["provider_family"] = provider
+        rows.append(s)
+    looped = pd.DataFrame(rows).set_index("provider_family").sort_index()
+
+    assert list(vectorized.columns) == list(looped.columns)
+    for col in looped.columns:
+        pd.testing.assert_series_equal(
+            vectorized[col], looped[col], check_names=False, rtol=1e-9)

@@ -12,14 +12,19 @@ Everything a workstream needs to compute the same numbers the same way:
 
 Failure rows (``inference_failure = 1``) carry no parsed time and are excluded
 from error statistics; callers decide whether to count them separately.
+
+Statistical estimation defers to ``scipy.stats`` rather than being recomputed
+here: a hand-rolled binomial interval is easy to get subtly wrong, and the
+distribution library is already tested against published reference values. What
+stays local is only what scipy does not have — the circular clock-face wrap.
 """
 
 from __future__ import annotations
 
 import math
-from datetime import timedelta
 
 import pandas as pd
+from scipy import stats
 
 #: The stream's accuracy rule: guess within ±5 minutes of reference.
 ACCURACY_TOLERANCE_MIN = 5
@@ -61,45 +66,47 @@ def accuracy_flag(
 def wilson_interval(
     successes: int | float,
     n: int | float,
-    z: float = 1.959963984540054,  # 95% two-sided
+    confidence: float = 0.95,
 ) -> tuple[float, float]:
     """Wilson score interval for a binomial proportion.
 
-    Returns (low, high); (0.0, 1.0)-ish degenerate cases are handled by the
-    formula itself. ``n == 0`` returns (nan, nan).
+    Delegates to :func:`scipy.stats.binomtest`, whose ``wilson`` method is the
+    reference implementation. Wilson rather than the normal approximation
+    because these proportions cluster near 0 and 1 (a provider at 4% or 96%),
+    where ``p ± z·sqrt(p(1-p)/n)`` goes negative and under-covers: for 0/10 it
+    reports (-0.07, 0.07), while Wilson gives the honest (0.0, 0.28).
+
+    Returns (low, high); ``n <= 0`` yields (nan, nan).
     """
     if n <= 0:
         return math.nan, math.nan
-    p = successes / n
-    z2 = z * z
-    denom = 1 + z2 / n
-    centre = (p + z2 / (2 * n)) / denom
-    margin = (z / denom) * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
-    return max(0.0, centre - margin), min(1.0, centre + margin)
+    ci = stats.binomtest(int(successes), int(n)).proportion_ci(
+        confidence_level=confidence, method="wilson")
+    return float(ci.low), float(ci.high)
+
+
+#: Tolerance thresholds reported by :func:`offset_stats`, in minutes.
+ERROR_BUCKETS_MIN = (1, 2, ACCURACY_TOLERANCE_MIN)
 
 
 def offset_stats(signed_error_minutes: pd.Series) -> dict[str, float]:
     """Summary statistics over circular signed errors (NaNs dropped).
 
-    Keys: n, mean_abs, median_abs, p90_abs, within_1min, within_2min,
-    within_5min. All rates are fractions of non-NaN rows.
+    Keys: n, mean_abs, median_abs, p90_abs, and ``within_Nmin`` for each
+    threshold in :data:`ERROR_BUCKETS_MIN`. All rates are fractions of non-NaN
+    rows. An empty input yields n=0 with NaN statistics.
     """
-    e = signed_error_minutes.dropna()
-    n = len(e)
-    if n == 0:
-        return {k: math.nan for k in
-                ("n", "mean_abs", "median_abs", "p90_abs",
-                 "within_1min", "within_2min", "within_5min")} | {"n": 0}
-    a = e.abs()
-    return {
-        "n": n,
-        "mean_abs": float(a.mean()),
-        "median_abs": float(a.median()),
-        "p90_abs": float(a.quantile(0.90)),
-        "within_1min": float((a <= 1).mean()),
-        "within_2min": float((a <= 2).mean()),
-        "within_5min": float((a <= ACCURACY_TOLERANCE_MIN).mean()),
+    a = signed_error_minutes.dropna().abs()
+    stats_out: dict[str, float] = {
+        "n": int(len(a)),
+        "mean_abs": float(a.mean()) if len(a) else math.nan,
+        "median_abs": float(a.median()) if len(a) else math.nan,
+        "p90_abs": float(a.quantile(0.90)) if len(a) else math.nan,
     }
+    for tol in ERROR_BUCKETS_MIN:
+        stats_out[f"within_{tol}min"] = (
+            float((a <= tol).mean()) if len(a) else math.nan)
+    return stats_out
 
 
 def pst(t: pd.Series | pd.DatetimeIndex) -> pd.Series | pd.DatetimeIndex:
@@ -164,11 +171,23 @@ def provider_summary(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def error_stats_by_provider(df: pd.DataFrame) -> pd.DataFrame:
-    """Circular-error summary per provider (mean/median/p90 |error|, within-1/2/5-min)."""
+    """Circular-error summary per provider (mean/median/p90 |error|, within-1/2/5-min).
+
+    Vectorized over the grouped frame rather than looped per provider: the same
+    numbers, computed with pandas aggregations.
+    """
     ok = with_signed_error(successes(df))
-    rows = []
-    for provider, grp in ok.groupby("provider_family"):
-        stats = offset_stats(grp["signed_error"])
-        stats["provider_family"] = provider
-        rows.append(stats)
-    return pd.DataFrame(rows).set_index("provider_family")
+    abs_err = ok.assign(abs_error=ok["signed_error"].abs())
+    grouped = abs_err.groupby("provider_family")["abs_error"]
+
+    out = pd.DataFrame({
+        "n": grouped.size(),
+        "mean_abs": grouped.mean(),
+        "median_abs": grouped.median(),
+        "p90_abs": grouped.quantile(0.90),
+    })
+    for tol in ERROR_BUCKETS_MIN:
+        out[f"within_{tol}min"] = abs_err.assign(
+            hit=abs_err["signed_error"].abs() <= tol
+        ).groupby("provider_family")["hit"].mean()
+    return out
