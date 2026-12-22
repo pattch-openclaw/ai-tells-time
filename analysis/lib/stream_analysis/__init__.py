@@ -11,7 +11,7 @@ Modules, by what they answer:
 
 Experiments import from this package only (PLAN.md §4.1). SQL appears in the
 loader's row reads and ``db_writer``'s export, nowhere else; everything derived
-is pandas (see AGENTS.md §"Data access").
+is pandas (see AGENTS.md §"Reuse existing machinery").
 """
 
 __all__ = ["paths", "loader", "db_writer", "metrics", "plotting", "reporting"]

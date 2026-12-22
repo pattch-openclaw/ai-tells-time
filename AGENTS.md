@@ -49,7 +49,8 @@ These exist; reach for them before writing anything new:
 | Where paths and scope constants live | `stream_analysis.paths` | hard-coded paths in an experiment |
 | Reading rows, and basic slices of them | `stream_analysis.loader` (`rows()`, `source_rows()`, counts/gaps/integrity) | inline SQL or ad-hoc DataFrame surgery per workstream |
 | Building the canonical artifact | `stream_analysis.db_writer` — the only module that writes | writing from an experiment |
-| Circular signed error, ±5-min accuracy, Wilson CI | `stream_analysis.metrics` | recomputing per workstream |
+| Statistical estimation (binomial CIs, distribution tests) | `scipy.stats` | hand-rolled formulas |
+| Circular signed error, ±5-min accuracy | `stream_analysis.metrics` | recomputing per workstream |
 | Chart styling / save-to-reports | `stream_analysis.plotting` | per-script matplotlib config |
 | Markdown report generation | `stream_analysis.reporting` (`Report` builder, mdformat-normalized) | accumulating markdown lines as strings |
 
@@ -60,6 +61,37 @@ derived is pandas: basic slices (counts, gaps, duplicate and integrity checks) l
 `loader`, and anything that computes a number about the stream's behaviour (error statistics,
 accuracy rates, confidence intervals) lives in `metrics`. If you need a new question answered,
 add a pandas function — do not add a query.
+
+### Prefer library implementations; vectorize
+
+Two rules that came out of the PR #64 review, both about reducing the surface area where a
+correctness error can hide:
+
+**Prefer a built-in over a formula you wrote.** If a statistical or mathematical calculation
+exists in `scipy`, `numpy`, or pandas, call it rather than reimplementing it — a library is
+tested against published reference values; your version is tested against your own
+assumptions. `metrics.wilson_interval` delegates to `scipy.stats.binomtest().proportion_ci(
+method="wilson")` for exactly this reason: the hand-rolled version was correct, but proving it
+was took more effort than trusting the library would have. Adding a dependency is cheaper than
+maintaining a subtle formula.
+
+Note the trap in that call: `proportion_ci()` **defaults to the exact (Clopper-Pearson) method**,
+not Wilson — you must pass `method="wilson"` explicitly or get different numbers. Read the
+documentation of whatever you call; a built-in with surprising defaults is still better than a
+formula, but only if you check.
+
+What stays hand-rolled is what no library has: the circular clock-face wrap in
+`circular_signed_error_minutes`. Neither pandas nor scipy offers ring arithmetic — `circmean`/
+`circstd` compute central tendency of a *sample*, and `vonmises_line`/`wrapcauchy` are
+*distributions*; neither does pairwise circular difference. Three array operations beat any
+available abstraction there.
+
+**Vectorize rather than loop.** Per-row Python (`for`, `.apply`, `.iterrows`) is slower and
+easier to get wrong than the equivalent pandas aggregation. `metrics.error_stats_by_provider`
+was rewritten from a per-provider loop building dicts into grouped aggregations — same numbers,
+fewer lines, and one column shifted by 2.8e-14 (a single ULP from pandas' accumulation order,
+against a 4-decimal display precision). When a rewrite changes results at that scale, verify
+it is float noise and not a real difference rather than assuming either way.
 
 ## Data layout (all under `analysis/data/`, git-ignored)
 
@@ -113,7 +145,34 @@ The host's `~/.config` may not be writable. If matplotlib complains about its co
 set `MPLCONFIGDIR` to a writable path inside the repo (e.g. `analysis/.mplconfig/`, which is
 git-ignored) rather than changing global state.
 
+## Keeping the structure semantically honest
+
+Names and module boundaries in this repo are load-bearing, and they drift. Two habits keep
+them true:
+
+- **Name a module for what it answers, not for its mechanism.** `data.py` — "everything
+derived" — was a catch-all that accumulated error metrics, coverage pivots, image references,
+  and integrity checks under one name that described none of them. It is now split by question:
+  `paths` (where things live), `loader` (open, read, slice), `db_writer` (build the artifact —
+  the only module that writes), `metrics` (numbers about the stream). When a file's name stops
+  covering its contents, split it rather than adding to it.
+- **Update the guidance in the same change as the code it describes.** `AGENTS.md` and
+  `analysis/PLAN.md` §4.1 told future sessions to "add a named function to `loader.py`, then
+  slice it in `data.py`" — backwards after the loader stopped holding aggregates, and wrong
+  enough that anyone following it would have re-created the problem. Docs that describe removed
+  modules are worse than no docs.
+
+The same applies to the package's own self-description: `__init__.py`'s docstring and `__all__`
+had gone stale once (listing three of six modules). If you add or remove a module, update it.
+
 ## Git workflow
 
 Branch from `main`, PR to `main` (the old two-tier `dev` → `main` workflow is retired).
 See `CONTRIBUTING.md`. Optional hooks in `hooks/` enforce lockfile freshness and tests.
+
+**Base every PR on `main`, never on a sibling feature branch.** GitHub closes a PR automatically
+when its base branch is deleted, so a chain of stacked PRs collapses the moment any link in it
+is merged and cleaned up — this happened twice (#60 when #56 merged, #61 when #63's branch was
+deleted), and a closed PR whose base ref is gone **cannot be reopened**; it has to be replaced.
+Base each PR on `main` instead: GitHub still shows only that PR's own commits (it diffs against
+the merge-base), the PR survives any cleanup, and independent PRs can merge in any order.
