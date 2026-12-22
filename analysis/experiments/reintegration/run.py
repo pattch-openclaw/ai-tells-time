@@ -62,52 +62,43 @@ class ReintegrationStats:
 
 
 def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
-    """Run every inspection check and return the statistics snapshot."""
-    con = db.connect()
+    """Run every inspection check and return the statistics snapshot.
 
-    # --- row accounting -------------------------------------------------
+    Inspects the two *source* DBs through one read-only ATTACH connection —
+    this experiment characterizes what the export would produce, so it must
+    run before the canonical DB exists. The canonical filter rules come from
+    ``db._SELECT_CANONICAL`` (the same SQL the export uses), not re-implemented.
+    """
     src = db._source_rows()
     try:
+        # --- row accounting -------------------------------------------------
         total_prod = src.execute("SELECT COUNT(*) FROM prod.inference_results").fetchone()[0]
         total_dev = src.execute("SELECT COUNT(*) FROM dev.inference_results").fetchone()[0]
-    finally:
-        src.close()
-    kept = db.canonical_row_count()
 
-    # --- provider inventory --------------------------------------------
-    inventory = pd.read_sql(f"""
-        SELECT provider_family, COUNT(*) AS n,
-               MIN(reference_system_time) AS first_ts,
-               MAX(reference_system_time) AS last_ts,
-               SUM(inference_failure) AS failures,
-               ROUND(AVG(is_accurate), 4) AS accuracy
-        FROM inferences GROUP BY 1 ORDER BY n DESC, provider_family
-    """, con)
-    unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
+        # --- provider inventory (canonical filter applied to the sources) ----
+        inventory = pd.read_sql(f"""
+            SELECT provider_family, COUNT(*) AS n,
+                   MIN(reference_system_time) AS first_ts,
+                   MAX(reference_system_time) AS last_ts,
+                   SUM(inference_failure) AS failures,
+                   ROUND(AVG(is_accurate), 4) AS accuracy
+            FROM ({db._SELECT_CANONICAL})
+            GROUP BY 1 ORDER BY n DESC, provider_family
+        """, src, params=db.MAIN_PROVIDERS)
+        unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
 
-    # --- dropped rows detail --------------------------------------------
-    # db.dropped_rows() mirrors the canonical filter rules and labels each
-    # excluded row with the rule(s) that removed it.
-    dropped = db.dropped_rows()
-    dropped_frame = pd.DataFrame([dict(r) for r in dropped])
-
-    # --- seam check -------------------------------------------------------
-    src_seam = db._source_rows()
-    try:
-        seam_overlap = src_seam.execute("""
+        # --- seam check -----------------------------------------------------
+        seam_overlap = src.execute("""
             SELECT COUNT(*) FROM prod.inference_results p
             JOIN dev.inference_results d
               ON p.reference_system_time = d.reference_system_time
              AND p.provider_family = d.provider_family
         """).fetchone()[0]
-    finally:
-        src_seam.close()
 
-    # --- timestamp format variants ---------------------------------------
-    # "Lacking microseconds" = the stored string has no fractional part at all
-    # (the 5 rows PLAN.md §2 flags); sub-second-but-nonzero fractions are normal.
-    src_ts = db._source_rows()
-    try:
+        # --- timestamp format variants --------------------------------------
+        # "Lacking microseconds" = the stored string has no fractional part at
+        # all (the 5 rows PLAN.md §2 flags); sub-second-nonzero fractions are
+        # normal.
         no_us = pd.read_sql("""
             SELECT source_db, provider_family, reference_system_time AS ts_raw
             FROM (
@@ -117,14 +108,24 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
             )
             WHERE reference_system_time NOT LIKE '%.%'
             ORDER BY ts_raw
-        """, src_ts)
-    finally:
-        src_ts.close()
+        """, src)
 
-    # --- image-reference integrity ----------------------------------------
-    n_image_refs = con.execute(
-        "SELECT COUNT(DISTINCT captured_image_filename) FROM inferences"
-    ).fetchone()[0]
+        # --- image-reference integrity ---------------------------------------
+        n_image_refs = src.execute(
+            f"SELECT COUNT(DISTINCT captured_image_filename) FROM ({db._SELECT_CANONICAL})",
+            db.MAIN_PROVIDERS,
+        ).fetchone()[0]
+    finally:
+        src.close()
+
+    # kept rows straight from the export's own counting path
+    kept = db.canonical_row_count()
+
+    # --- dropped rows detail --------------------------------------------
+    # db.dropped_rows() mirrors the canonical filter rules and labels each
+    # excluded row with the rule(s) that removed it.
+    dropped = db.dropped_rows()
+    dropped_frame = pd.DataFrame([dict(r) for r in dropped])
 
     # --- canonical DB export ----------------------------------------------
     exported, export_dest, export_rows = False, None, 0

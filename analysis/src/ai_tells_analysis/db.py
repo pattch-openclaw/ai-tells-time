@@ -7,10 +7,14 @@ workstream reads — no experiment ever re-integrates. This module owns both end
 * :func:`export_canonical_db` — the one-off export (dry-run by default; writes
   only with ``--write``). Reuses the repo's existing :class:`src.database.Database`
   abstraction for the output DB's schema/connections rather than re-implementing it.
-* :func:`connect` — read access for experiments: a stdlib ``sqlite3`` connection
-  (the same driver :class:`src.database.Database` uses — no second query engine)
-  exposing the canonical dataset as ``inferences``, over the exported DB or,
-  until it exists, over the two source DBs.
+* :func:`connect` — read access for experiments: a read-only stdlib ``sqlite3``
+  connection (the same driver :class:`src.database.Database` uses — no second
+  query engine) exposing the canonical dataset as ``inferences``. It reads the
+  exported canonical DB — the expected output location by default, or a
+  caller-supplied alternate — and raises ``FileNotFoundError`` when it does not
+  exist, rather than silently re-deriving a union of the sources. (The
+  re-integration experiment itself inspects the sources via
+  :func:`_source_rows`, so it can run before the export exists.)
 
 Source layout (see analysis/README.md): ``data/backup/`` holds untouched copies
 from the Drive backup; ``data/ingest/`` holds validated working copies produced
@@ -172,43 +176,28 @@ def export_canonical_db(dest: Path = CANONICAL_DB, *, write: bool = False) -> Pa
 # Read access for experiments
 # --------------------------------------------------------------------------
 
-def connect() -> sqlite3.Connection:
-    """Return a read-only ``sqlite3`` connection exposing the canonical dataset
-    as ``inferences``.
+def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
+    """Open the canonical DB read-only and expose it as ``inferences``.
 
-    Reads the exported canonical DB when it exists (the normal case after the
-    one-off export); otherwise falls back to unioning the two source DBs so the
-    experiments still run before the export has been performed. Side-effect-free
-    on disk either way: the canonical DB is opened read-only (``mode=ro`` URI),
-    and the fallback path attaches the sources plain but sets
-    ``PRAGMA query_only=ON`` so no write can land on them.
+    ``db_path`` defaults to :data:`CANONICAL_DB` — the output location
+    :func:`export_canonical_db` writes — and callers may pass an alternate
+    copy. Raises ``FileNotFoundError`` when the DB does not exist: experiments
+    read *the artifact*, never a re-derived union of the sources (re-deriving
+    would silently mask a missing or stale export, and materializing the union
+    per connection is both wasteful and not the dataset under analysis).
+
+    The connection is read-only (``mode=ro`` URI) and exposes the canonical
+    table through a metadata-only temp view adding ``source_db = 'canonical'``.
     """
-    if CANONICAL_DB.exists():
-        con = sqlite3.connect(f"file:{CANONICAL_DB}?mode=ro", uri=True)
-        con.execute(
-            f"CREATE TEMP VIEW inferences AS "
-            f"SELECT *, 'canonical' AS source_db FROM {CANONICAL_TABLE}"
+    path = Path(db_path) if db_path is not None else CANONICAL_DB
+    if not path.exists():
+        raise FileNotFoundError(
+            f"canonical DB not found at {path} — run the one-off export first: "
+            f"cd analysis && uv run python -m experiments.reintegration.run --write"
         )
-        return con
-
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ? AS prod", (str(PROD_DB),))
-    con.execute("ATTACH DATABASE ? AS dev", (str(DEV_DB),))
-    # A view cannot span attached databases, so materialize the filtered union
-    # into a temp table (same set-operation semantics, one small copy). Must
-    # happen before query_only is set, which then blocks every write path.
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     con.execute(
-        f"""
-        CREATE TEMP TABLE inferences AS
-        SELECT * FROM (
-            SELECT *, 'prod' AS source_db FROM prod.{CANONICAL_TABLE}
-            UNION ALL
-            SELECT *, 'dev'  AS source_db FROM dev.{CANONICAL_TABLE}
-        )
-        WHERE provider_family IN ({", ".join("?" for _ in MAIN_PROVIDERS)})
-          AND captured_image_filename IS NOT NULL
-        """,
-        list(MAIN_PROVIDERS),
+        f"CREATE TEMP VIEW inferences AS "
+        f"SELECT *, 'canonical' AS source_db FROM {CANONICAL_TABLE}"
     )
-    con.execute("PRAGMA query_only=ON")
     return con
