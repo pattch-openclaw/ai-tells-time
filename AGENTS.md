@@ -44,7 +44,7 @@ These exist; reach for them before writing anything new:
 | Need | Use | Not |
 |---|---|---|
 | SQLite connection / `inference_results` schema + indexes | `src.database.Database` (root) | hand-rolled `sqlite3.connect` + `CREATE TABLE` |
-| Canonical re-integrated dataset (read) | `ai_tells_analysis.db.connect()` → DuckDB over the canonical DB | re-unioning prod+dev per script |
+| Canonical re-integrated dataset (read) | `ai_tells_analysis.db.connect()` → read-only SQLite over the canonical DB | re-unioning prod+dev per script |
 | The canonical DB itself | `analysis/data/ingest/canonical_inference.db`, produced once by the re-integration export (`--write`) | re-running re-integration in every experiment |
 | Raw SQL queries | `ai_tells_analysis.loader` (named functions returning DataFrames) | inline SQL in experiment scripts |
 | Pandas slicing / derived frames | `ai_tells_analysis.data` | ad-hoc DataFrame surgery per workstream |

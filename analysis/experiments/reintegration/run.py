@@ -75,14 +75,14 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     kept = db.canonical_row_count()
 
     # --- provider inventory --------------------------------------------
-    inventory = con.sql(f"""
+    inventory = pd.read_sql(f"""
         SELECT provider_family, COUNT(*) AS n,
-               MIN(reference_system_time::TIMESTAMPTZ) AS first_ts,
-               MAX(reference_system_time::TIMESTAMPTZ) AS last_ts,
+               MIN(reference_system_time) AS first_ts,
+               MAX(reference_system_time) AS last_ts,
                SUM(inference_failure) AS failures,
                ROUND(AVG(is_accurate), 4) AS accuracy
         FROM inferences GROUP BY 1 ORDER BY n DESC, provider_family
-    """).df()
+    """, con)
     unexpected = sorted(set(inventory["provider_family"]) - set(db.MAIN_PROVIDERS))
 
     # --- dropped rows detail --------------------------------------------
@@ -92,31 +92,39 @@ def collect_stats(*, write: bool, dest: Path) -> ReintegrationStats:
     dropped_frame = pd.DataFrame([dict(r) for r in dropped])
 
     # --- seam check -------------------------------------------------------
-    seam_overlap = con.sql(f"""
-        SELECT COUNT(*) AS overlap FROM sqlite_scan('{db.PROD_DB}', 'inference_results') p
-        JOIN sqlite_scan('{db.DEV_DB}', 'inference_results') d
-          ON p.reference_system_time = d.reference_system_time
-         AND p.provider_family = d.provider_family
-    """).fetchall()[0][0]
+    src_seam = db._source_rows()
+    try:
+        seam_overlap = src_seam.execute("""
+            SELECT COUNT(*) FROM prod.inference_results p
+            JOIN dev.inference_results d
+              ON p.reference_system_time = d.reference_system_time
+             AND p.provider_family = d.provider_family
+        """).fetchone()[0]
+    finally:
+        src_seam.close()
 
     # --- timestamp format variants ---------------------------------------
     # "Lacking microseconds" = the stored string has no fractional part at all
     # (the 5 rows PLAN.md §2 flags); sub-second-but-nonzero fractions are normal.
-    no_us = con.sql(f"""
-        SELECT source_db, provider_family, reference_system_time::VARCHAR AS ts_raw
-        FROM (
-            SELECT *, 'prod' AS source_db FROM sqlite_scan('{db.PROD_DB}', 'inference_results')
-            UNION ALL
-            SELECT *, 'dev' AS source_db FROM sqlite_scan('{db.DEV_DB}', 'inference_results')
-        )
-        WHERE NOT regexp_matches(reference_system_time::VARCHAR, '\\.[0-9]')
-        ORDER BY ts_raw
-    """).df()
+    src_ts = db._source_rows()
+    try:
+        no_us = pd.read_sql("""
+            SELECT source_db, provider_family, reference_system_time AS ts_raw
+            FROM (
+                SELECT *, 'prod' AS source_db FROM prod.inference_results
+                UNION ALL
+                SELECT *, 'dev' AS source_db FROM dev.inference_results
+            )
+            WHERE reference_system_time NOT LIKE '%.%'
+            ORDER BY ts_raw
+        """, src_ts)
+    finally:
+        src_ts.close()
 
     # --- image-reference integrity ----------------------------------------
-    n_image_refs = con.sql(
+    n_image_refs = con.execute(
         "SELECT COUNT(DISTINCT captured_image_filename) FROM inferences"
-    ).fetchall()[0][0]
+    ).fetchone()[0]
 
     # --- canonical DB export ----------------------------------------------
     exported, export_dest, export_rows = False, None, 0

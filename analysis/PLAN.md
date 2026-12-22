@@ -134,8 +134,8 @@ analysis/
   reports/           <- generated markdown + PNG charts, committed (§4.1)
 ```
 
-Conventions: `data/backup/` is read-only; scripts read `data/ingest/`; DuckDB queries
-SQLite directly (no conversion); PST for stream-local time display, UTC for storage.
+Conventions: `data/backup/` is read-only; scripts read `data/ingest/`; analysis code
+queries SQLite directly (no conversion); PST for stream-local time display, UTC for storage.
 
 ### 4.1 Analysis structure: experiments, not notebooks
 
@@ -160,7 +160,7 @@ Layout:
 analysis/
   src/ai_tells_analysis/
     __init__.py
-    db.py          # DuckDB connections, schema constants, canonical loader for the
+    db.py          # SQLite connections, schema constants, canonical loader for the
                    # re-integrated dataset — every experiment starts here
     metrics.py     # shared metric definitions: circular signed error (12-hour clock
                    # face), ±5-min accuracy flag, Wilson confidence intervals

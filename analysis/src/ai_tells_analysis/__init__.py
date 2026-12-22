@@ -1,7 +1,7 @@
 """Shared library for the AI Tells Time retrospective analysis.
 
 Modules:
-    db       DuckDB connections + canonical loader for the re-integrated dataset
+    db       SQLite connections + canonical loader for the re-integrated dataset
     metrics  shared metric definitions (circular signed error, accuracy, Wilson CI)
     plotting consistent chart styling; save-to-reports convention
 

@@ -7,9 +7,10 @@ workstream reads — no experiment ever re-integrates. This module owns both end
 * :func:`export_canonical_db` — the one-off export (dry-run by default; writes
   only with ``--write``). Reuses the repo's existing :class:`src.database.Database`
   abstraction for the output DB's schema/connections rather than re-implementing it.
-* :func:`connect` / :func:`load_canonical` — read access for experiments, via
-  DuckDB's sqlite scanner over the exported DB (or, until it exists, over the
-  two source DBs).
+* :func:`connect` — read access for experiments: a stdlib ``sqlite3`` connection
+  (the same driver :class:`src.database.Database` uses — no second query engine)
+  exposing the canonical dataset as ``inferences``, over the exported DB or,
+  until it exists, over the two source DBs.
 
 Source layout (see analysis/README.md): ``data/backup/`` holds untouched copies
 from the Drive backup; ``data/ingest/`` holds validated working copies produced
@@ -21,8 +22,6 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-
-import duckdb
 
 ANALYSIS_DIR = Path(__file__).resolve().parents[2]
 INGEST_DIR = ANALYSIS_DIR / "data" / "ingest"
@@ -48,15 +47,19 @@ CANONICAL_TABLE = "inference_results"
 # --------------------------------------------------------------------------
 
 def _source_rows() -> sqlite3.Connection:
-    """Open a read-only connection that sees both source DBs as one database.
+    """Open a connection that sees both source DBs as one database.
 
-    Uses SQLite's ATTACH so the union is expressed in SQL, not Python loops —
-    the same set-operation semantics DuckDB would give, without materializing
-    anything until export time.
+    Uses SQLite's ATTACH so the union is expressed in SQL, not Python loops,
+    without materializing anything until export time. The connection is put in
+    ``query_only`` mode: reads proceed, writes to the attached sources are
+    refused (plain ATTACH + query_only rather than ``mode=ro`` URI attaches,
+    which not every SQLite build honours).
     """
     con = sqlite3.connect(":memory:")
-    con.execute("ATTACH ? AS prod", (str(PROD_DB),))
-    con.execute("ATTACH ? AS dev", (str(DEV_DB),))
+    con.row_factory = sqlite3.Row
+    con.execute("ATTACH DATABASE ? AS prod", (str(PROD_DB),))
+    con.execute("ATTACH DATABASE ? AS dev", (str(DEV_DB),))
+    con.execute("PRAGMA query_only=ON")
     return con
 
 
@@ -94,7 +97,6 @@ def dropped_rows() -> list[sqlite3.Row]:
     providers; image reference required) so the report explains every exclusion.
     """
     con = _source_rows()
-    con.row_factory = sqlite3.Row
     try:
         placeholders = ", ".join("?" for _ in MAIN_PROVIDERS)
         return con.execute(f"""
@@ -170,37 +172,43 @@ def export_canonical_db(dest: Path = CANONICAL_DB, *, write: bool = False) -> Pa
 # Read access for experiments
 # --------------------------------------------------------------------------
 
-def connect() -> duckdb.DuckDBPyConnection:
-    """Return an in-memory DuckDB connection with the canonical dataset loaded.
+def connect() -> sqlite3.Connection:
+    """Return a read-only ``sqlite3`` connection exposing the canonical dataset
+    as ``inferences``.
 
     Reads the exported canonical DB when it exists (the normal case after the
     one-off export); otherwise falls back to unioning the two source DBs so the
     experiments still run before the export has been performed. Side-effect-free
-    on disk either way.
+    on disk either way: the canonical DB is opened read-only (``mode=ro`` URI),
+    and the fallback path attaches the sources plain but sets
+    ``PRAGMA query_only=ON`` so no write can land on them.
     """
-    con = duckdb.connect()
-    con.execute("SET timezone='UTC'")
     if CANONICAL_DB.exists():
-        con.execute(f"""
-            CREATE OR REPLACE TABLE inferences AS
-            SELECT *, 'canonical' AS source_db
-            FROM sqlite_scan('{CANONICAL_DB}', '{CANONICAL_TABLE}')
-        """)
-    else:
-        con.execute(f"""
-            CREATE OR REPLACE TABLE inferences AS
-            WITH combined AS (
-                SELECT *, 'prod' AS source_db FROM sqlite_scan('{PROD_DB}', '{CANONICAL_TABLE}')
-                UNION ALL
-                SELECT *, 'dev'  AS source_db FROM sqlite_scan('{DEV_DB}', '{CANONICAL_TABLE}')
-            )
-            SELECT * FROM combined
-            WHERE provider_family IN (SELECT unnest($main_providers))
-              AND captured_image_filename IS NOT NULL
-        """, {"main_providers": list(MAIN_PROVIDERS)})
+        con = sqlite3.connect(f"file:{CANONICAL_DB}?mode=ro", uri=True)
+        con.execute(
+            f"CREATE TEMP VIEW inferences AS "
+            f"SELECT *, 'canonical' AS source_db FROM {CANONICAL_TABLE}"
+        )
+        return con
+
+    con = sqlite3.connect(":memory:")
+    con.execute("ATTACH DATABASE ? AS prod", (str(PROD_DB),))
+    con.execute("ATTACH DATABASE ? AS dev", (str(DEV_DB),))
+    # A view cannot span attached databases, so materialize the filtered union
+    # into a temp table (same set-operation semantics, one small copy). Must
+    # happen before query_only is set, which then blocks every write path.
+    con.execute(
+        f"""
+        CREATE TEMP TABLE inferences AS
+        SELECT * FROM (
+            SELECT *, 'prod' AS source_db FROM prod.{CANONICAL_TABLE}
+            UNION ALL
+            SELECT *, 'dev'  AS source_db FROM dev.{CANONICAL_TABLE}
+        )
+        WHERE provider_family IN ({", ".join("?" for _ in MAIN_PROVIDERS)})
+          AND captured_image_filename IS NOT NULL
+        """,
+        list(MAIN_PROVIDERS),
+    )
+    con.execute("PRAGMA query_only=ON")
     return con
-
-
-def load_canonical() -> "pandas.DataFrame":  # noqa: F821 — pandas optional at import time
-    """Convenience: the canonical dataset as a DataFrame."""
-    return connect().sql("SELECT * FROM inferences ORDER BY reference_time").df()

@@ -5,7 +5,6 @@ description = "Retrospective analysis of the AI Tells Time stream inference data
 requires-python = ">=3.12"
 dependencies = [
     "pandas>=2.2",
-    "duckdb>=1.1",
     "matplotlib>=3.9",
     "tabulate>=0.9",
     "mdformat>=1.0",

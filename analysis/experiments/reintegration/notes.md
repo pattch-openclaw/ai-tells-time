@@ -6,8 +6,8 @@ Findings recorded as the work happens (the "markdown cells" of the script layout
 
 Facts verified directly against `data/ingest/` before writing any experiment code:
 
-- Both DBs have identical schema (`inference_results`, 13 columns); DuckDB's
-  sqlite scanner reads them without conversion.
+- Both DBs have identical schema (`inference_results`, 13 columns); SQLite's
+  ATTACH reads them without conversion.
 - Spans are disjoint as documented: prod 2026-08-07T15:00 → 2026-08-30T18:49 UTC;
   dev real data 2026-09-05T17:10 → 2026-10-26T18:44 UTC, plus the stray test row
   (dev id=2, 2026-08-06T10:45, `local`, guess "3:15", no image reference).
